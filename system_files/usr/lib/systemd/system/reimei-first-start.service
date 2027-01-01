@@ -3,11 +3,10 @@ Description=Reimei first start (create the first account)
 # Only on a PC that has not been set up
 ConditionPathExists=!/etc/reimei-first-start-done
 ConditionPathExists=!/etc/plasma-setup-done
-After=systemd-user-sessions.service NetworkManager.service plymouth-start.service getty@tty1.service
+After=systemd-user-sessions.service NetworkManager.service plymouth-start.service systemd-logind.service
 # Before the sign-in screen and before KDE's own first-start setup, which stays
 # as the fallback: it runs only if this did not create an account.
 Before=display-manager.service plasmalogin.service sddm.service plasma-setup.service
-Conflicts=getty@tty1.service
 
 [Service]
 Type=oneshot
@@ -18,14 +17,15 @@ ExecStart=/usr/libexec/reimei-first-start-session
 TimeoutStartSec=3h
 User=root
 PAMName=reimei-first-start
-TTYPath=/dev/tty1
+# Screen 7, which nothing else uses: the first screen holds the text console
+TTYPath=/dev/tty7
 TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes
 StandardInput=tty-fail
 StandardOutput=journal
 StandardError=journal
-UtmpIdentifier=tty1
+UtmpIdentifier=tty7
 UtmpMode=user
 
 [Install]

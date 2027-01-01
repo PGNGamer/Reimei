@@ -11,7 +11,7 @@
 RUN=/run/reimei-first-start
 DONE=/etc/reimei-first-start-done
 mkdir -p "${RUN}"
-rm -f "${RUN}/ready" "${RUN}/created"
+rm -f "${RUN}/ready" "${RUN}/created" "${RUN}/alive" "${RUN}/restart"
 
 # An account already exists (this is not a new PC): nothing to do, ever again
 if awk -F: '$3 >= 1000 && $3 < 60000 { found = 1 } END { exit !found }' /etc/passwd; then
@@ -22,6 +22,9 @@ fi
 export XDG_SESSION_TYPE=wayland
 export GDK_BACKEND=wayland
 export WLR_LIBINPUT_NO_DEVICES=1
+
+# Bring this service's screen to the front, the way a sign-in screen does
+chvt 7 2>/dev/null || echo "reimei-first-start: could not switch to screen 7"
 
 cage -s -- /usr/libexec/reimei-first-start &
 pid=$!
@@ -39,6 +42,19 @@ until [[ -e "${RUN}/ready" ]]; do
         break
     fi
     sleep 0.1
+    waited=$((waited + 1))
+done
+
+# The screens say they are up. If nobody touches them for five minutes, they may
+# not be visible on this PC: stop, so the standard setup can take over.
+waited=0
+while kill -0 "${pid}" 2>/dev/null && [[ ! -e "${RUN}/alive" ]]; do
+    if ((waited >= 300)); then
+        echo "reimei-first-start: nobody used the screens for five minutes; they may not be visible"
+        kill "${pid}" 2>/dev/null
+        break
+    fi
+    sleep 1
     waited=$((waited + 1))
 done
 wait "${pid}" 2>/dev/null

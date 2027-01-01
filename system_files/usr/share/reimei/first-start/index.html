@@ -260,6 +260,9 @@ function preview(action, data) {
   else if (action === "standard") $("standard").textContent = "In this preview there is no standard setup to open.";
   else if (action === "finish") $("done-text").textContent = "This is a preview, so nothing was created. On a new PC the sign-in screen comes next.";
 }
+// the first click or key press tells the window that someone can see and use these screens
+let saidAlive = false;
+for (const kind of ["pointerdown", "keydown"]) addEventListener(kind, () => { if (!saidAlive && host) { saidAlive = true; send("alive"); } }, true);
 go(0);
 send("ready");
 </script>

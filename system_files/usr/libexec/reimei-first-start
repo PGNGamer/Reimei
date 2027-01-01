@@ -198,6 +198,9 @@ class FirstStart:
             RUN_DIR.mkdir(parents=True, exist_ok=True)
             READY.write_text("ready\n")
             self.emit({"type": "state", "zones": time_zones(self.run), "online": online(self.run)})
+        elif action == "alive":      # someone clicked or typed: the screens are visible and usable
+            RUN_DIR.mkdir(parents=True, exist_ok=True)
+            (RUN_DIR / "alive").write_text("alive\n")
         elif action == "networks":
             self.background(lambda: self.emit({"type": "networks", "networks": wifi_networks(self.run), "online": online(self.run)}))
         elif action == "connect":

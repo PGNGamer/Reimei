@@ -140,7 +140,14 @@ def kickstart_text(disk, mode="cmdline"):
         # screen stays up and shows the progress. graphical is the fallback.
         # It comes after the include so that it has the last word.
         mode,
+        # An install done without Anaconda's screens is treated as a "text" install,
+        # and those start to a text login. Reimei is a desktop: start the desktop.
+        "xconfig --startxonboot",
         "reboot",
+        "",
+        "%post",
+        "systemctl set-default graphical.target",
+        "%end",
         "",
     ])
 
