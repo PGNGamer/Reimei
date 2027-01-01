@@ -18,6 +18,11 @@ on:
       - 'installer/media/pack-usb.py'
       - '.github/workflows/build-usb-creator.yml'
   workflow_dispatch:
+    inputs:
+      real_download:
+        description: "Also download the real Reimei files from the release and write them to a virtual disk (about 7 GB, takes a while)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}
@@ -94,6 +99,34 @@ jobs:
           print(len(want), "files on the drive are identical to the source")
           '@ -replace '(?m)^          ', '' | Set-Content compare.py
           python compare.py sample $root
+
+      - name: Test with the real download
+        if: inputs.real_download
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Free
+          $index = Get-Content installer/media/index.json -Raw | ConvertFrom-Json
+          $manifest = $index.variants.all.manifest
+          Write-Host "manifest: $manifest"
+          $vhd = 'C:\reimei-real.vhd'
+          "create vdisk file=`"$vhd`" maximum=9000 type=expandable`r`nattach vdisk" | Set-Content dp2.txt -Encoding ascii
+          diskpart /s dp2.txt
+          $disk = (Get-DiskImage -ImagePath $vhd | Get-Disk).Number
+          $log = Join-Path $PWD 'real-log.txt'
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process out\ReimeiUSBCreator.exe -ArgumentList '--write-test', $manifest, "$disk", "`"$log`"" -PassThru -Wait
+          Write-Host "took $([int]$watch.Elapsed.TotalSeconds) seconds"
+          if (Test-Path $log) { Get-Content $log }
+          if ($p.ExitCode -ne 0) { throw "the real download test failed with exit code $($p.ExitCode)" }
+          $root = (Select-String -Path $log -Pattern '^ROOT=(.*)$').Matches[0].Groups[1].Value
+          $files = Get-ChildItem $root -Recurse -File | Where-Object { $_.FullName -notmatch 'System Volume Information' }
+          $bytes = ($files | Measure-Object Length -Sum).Sum
+          Write-Host "on the drive: $($files.Count) files, $bytes bytes"
+          $m = (Invoke-WebRequest $manifest -UseBasicParsing).Content | ConvertFrom-Json
+          if ($files.Count -ne $m.files.Count -or $bytes -ne $m.total_bytes) { throw 'the drive does not hold what the list says' }
+          if (-not (Test-Path (Join-Path $root 'EFI\BOOT\BOOTX64.EFI'))) { throw 'no boot file on the drive' }
+          Select-String -Path (Join-Path $root 'EFI\BOOT\grub.cfg') -Pattern 'LABEL=' | Select-Object -First 3 | ForEach-Object { $_.Line.Trim() }
 
       - name: Pictures of every screen
         if: always()

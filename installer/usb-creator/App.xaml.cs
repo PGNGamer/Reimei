@@ -49,18 +49,21 @@ namespace Reimei.UsbCreator
                 var cache = Path.Combine(Path.GetTempPath(), "reimei-usb-test-" + Guid.NewGuid().ToString("N"));
                 Work.Download(m, cache, new Quiet(), none);
                 lines.Add("download: ok");
-                // cut one part short, as a broken download would leave it, and fetch again
-                var first = Path.Combine(cache, m.parts[0].name);
-                var bytes = File.ReadAllBytes(first);
-                File.Delete(first);
-                File.WriteAllBytes(first + ".partial", bytes.Take(bytes.Length / 2).ToArray());
-                Work.Download(m, cache, new Quiet(), none);
-                lines.Add("download again after a cut-off part: ok");
-                // damage a finished part: it must be noticed and fetched again
-                bytes[0] ^= 0xFF;
-                File.WriteAllBytes(first, bytes);
-                Work.Download(m, cache, new Quiet(), none);
-                lines.Add("damaged part replaced: " + (Work.Sha256Of(first, none) == m.parts[0].sha256 ? "ok" : "NO"));
+                if (m.parts[0].size < 64 * 1024 * 1024)
+                {
+                    // cut one part short, as a broken download would leave it, and fetch again
+                    var first = Path.Combine(cache, m.parts[0].name);
+                    var bytes = File.ReadAllBytes(first);
+                    File.Delete(first);
+                    File.WriteAllBytes(first + ".partial", bytes.Take(bytes.Length / 2).ToArray());
+                    Work.Download(m, cache, new Quiet(), none);
+                    lines.Add("download again after a cut-off part: ok");
+                    // damage a finished part: it must be noticed and fetched again
+                    bytes[0] ^= 0xFF;
+                    File.WriteAllBytes(first, bytes);
+                    Work.Download(m, cache, new Quiet(), none);
+                    lines.Add("damaged part replaced: " + (Work.Sha256Of(first, none) == m.parts[0].sha256 ? "ok" : "NO"));
+                }
                 lines.Add("usb drives seen (must not include the test disk): " + string.Join(",", Drives.List().Select(d => d.Number)));
                 lines.Add("all candidate disks: " + string.Join(",", Drives.List(true).Select(d => d.Number + "=" + d.Bus)));
                 if (Drives.List().Any(d => d.Number == disk)) throw new Exception("the test disk was listed as a USB drive");
