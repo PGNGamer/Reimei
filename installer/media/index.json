@@ -1,10 +1,21 @@
 {
   "format": 1,
-  "_about": "The Reimei USB Creator reads this file to learn where the downloads are. To move them to another server, change the manifest address here (the parts are fetched from beside the manifest, or from base_url inside it).",
+  "_about": "The Reimei USB Creator reads this file to learn what it can download and where from. To move the downloads to another server, change the manifest addresses here (the parts are fetched from beside each manifest, or from base_url inside it). The entry named 'all' is the default choice.",
   "variants": {
     "all": {
-      "name": "Reimei",
+      "name": "Automatic: works on every PC",
+      "about": "Works with AMD, Intel and NVIDIA graphics. On an NVIDIA PC the driver downloads after the first start and needs one restart.",
       "manifest": "https://github.com/PGNGamer/Reimei/releases/download/usb-media/reimei-usb.json"
+    },
+    "nvidia": {
+      "name": "NVIDIA: RTX and GTX 16-series or newer",
+      "about": "NVIDIA's driver is on the USB drive and works from the first start. For a PC with an RTX card or a GTX 1650, 1660 or newer.",
+      "manifest": "https://github.com/PGNGamer/Reimei/releases/download/usb-media/reimei-usb-nvidia.json"
+    },
+    "nvidia-legacy": {
+      "name": "NVIDIA: GTX 900 and 10-series",
+      "about": "NVIDIA's older driver is on the USB drive and works from the first start. For a PC with a GTX 900 or 10-series card, laptop versions included.",
+      "manifest": "https://github.com/PGNGamer/Reimei/releases/download/usb-media/reimei-usb-nvidia-legacy.json"
     }
   }
 }
