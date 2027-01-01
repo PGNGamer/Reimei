@@ -307,7 +307,8 @@ Name=New Private Window
 Exec=firefox --private-window %u
 DESKTOP
 # Every library Firefox needs must already be in the image; stop the build if one is missing
-if ldd /usr/lib/firefox/libxul.so /usr/lib/firefox/firefox-bin | grep 'not found'; then
+# (its own libraries are beside it, which is where it looks for them)
+if LD_LIBRARY_PATH=/usr/lib/firefox ldd /usr/lib/firefox/libxul.so /usr/lib/firefox/firefox-bin | grep 'not found'; then
     echo "Firefox is missing the libraries listed above" >&2
     exit 1
 fi
