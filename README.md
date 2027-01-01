@@ -4,7 +4,7 @@ A gaming desktop operating system. It plays Linux games natively and Windows gam
 
 Reimei is built on [Bazzite](https://bazzite.gg) (Fedora). Reimei (黎明) is Japanese for daybreak, the dawn of something new. The name is set by `OS_NAME` at the top of `build_files/build.sh`. A few internal program names still begin with `nokaze-`; nobody using the PC sees those.
 
-> **Status: the images build; nothing has been booted yet.** All three images build and publish on GitHub. No PC has been started from one yet, so the boot logo, the desktop defaults, Windows program support and the setup window are still untested on real hardware. The branded installer ISO does not build yet. Test on a spare drive before installing on a PC you rely on.
+> **Status: the images build; nothing has been booted yet.** All three images build and publish on GitHub. No PC has been started from one yet, so the boot logo, the desktop defaults, Windows program support and the setup window are still untested on real hardware. The installer ISO builds too, but has not been booted either. Test on a spare drive before installing on a PC you rely on.
 
 ## What you get
 
@@ -110,28 +110,24 @@ GitHub does the building. The repository is `PGNGamer/reimei`.
 
 - **Build container image** runs after every change pushed to `main`, and once a day. It takes about a quarter of an hour. When all three jobs are green, the images are published.
 - The three images must be public, because PCs download them without a login. Check once at `github.com/PGNGamer?tab=packages`: if a package says Private, open it, go to Package settings and change its visibility to Public.
-- **Build installer ISO** does not work yet. The tool it uses (bootc-image-builder) stops with `requested repository not found: for distribution "bazzite-45"`, because it only knows how to make installers for plain Fedora. A Reimei-branded installer needs the live-ISO tooling Bazzite uses for its own; that is still to do. Until then, install as described below.
+- **Build installer ISO** is started by hand: on the Actions tab choose it, press **Run workflow**, and pick `amd-intel`, `nvidia` or `nvidia-legacy`. It takes about twenty minutes. Download the ISO from the **Artifacts** section at the bottom of that run's page (you need to be signed in to GitHub). It is a standard Fedora installer with the Reimei image packed inside, made with [build-container-installer](https://github.com/JasonN3/build-container-installer).
 
 ## Installing it
 
-Reimei is installed by putting Bazzite on the PC and then switching it to Reimei, which is the method Universal Blue recommends for custom images.
+1. Download the installer ISO for the PC's graphics (see above) and unzip it.
+2. Write the ISO to a USB stick of 16 GB or more with Fedora Media Writer, Ventoy or balenaEtcher.
+3. Boot the PC from the stick and follow the installer. It erases the drive you install to.
+4. Leave the PC online after the first start so the default apps can download.
 
-1. Download the Bazzite ISO from [bazzite.gg](https://bazzite.gg), choosing the desktop edition with KDE Plasma and the graphics option that matches the PC (for a GTX 900 or 10 series card, the older-NVIDIA option).
-2. Write it to a USB stick with Fedora Media Writer, Ventoy or balenaEtcher, boot the PC from it and install. This erases the drive you install to.
-3. After the first start, open a terminal and run the line for the PC's graphics:
+A PC already running Bazzite or another Fedora Atomic system can switch without reinstalling, using the image for its graphics:
 
-   | Graphics | Command |
-   |---|---|
-   | AMD or Intel | `sudo bootc switch ghcr.io/pgngamer/reimei:latest` |
-   | NVIDIA GTX 16-series or RTX | `sudo bootc switch ghcr.io/pgngamer/reimei-nvidia:latest` |
-   | NVIDIA GTX 900 or 10 series | `sudo bootc switch ghcr.io/pgngamer/reimei-nvidia-legacy:latest` |
+```
+sudo bootc switch ghcr.io/pgngamer/reimei:latest
+sudo bootc switch ghcr.io/pgngamer/reimei-nvidia:latest
+sudo bootc switch ghcr.io/pgngamer/reimei-nvidia-legacy:latest
+```
 
-4. Restart. The PC now starts as Reimei and updates from the Reimei images from then on.
-5. Leave it online after that first start so the default apps can download.
-
-The account made during Bazzite's installer keeps Bazzite's wallpaper until a Reimei one is chosen in Reimei Setup, which opens at the next sign-in. Accounts created after the switch start with the Reimei look.
-
-Secure Boot: Bazzite's kernel is signed with Universal Blue's key, which has to be enrolled once. Either turn Secure Boot off in the BIOS or enrol that key as described in the Secure Boot section of [Bazzite's documentation](https://docs.bazzite.gg).
+Secure Boot: Bazzite's kernel is signed with Universal Blue's key, which has to be enrolled once. Either turn Secure Boot off in the BIOS, or enrol the key when the PC offers to after installing (the installer sets it up; the password it asks for is `universalblue`). [Bazzite's documentation](https://docs.bazzite.gg) has the details in its Secure Boot section.
 
 ## Changing it
 
