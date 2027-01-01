@@ -337,15 +337,30 @@ for entry in /usr/share/applications/*.desktop; do
 done
 echo "::endgroup::"
 
-# App-menu entries that carry Bazzite's name (its welcome app, its documentation
-# and the like). Only the menu entries go; the programs behind them stay, because
-# other parts of the system may call them.
+# App-menu entries that are Bazzite's own (its welcome app, documentation and
+# forum links) or extras Bazzite adds that a Reimei PC does not need in its menu
+# (Android container, terminal monitors, developer tools). They are hidden, not
+# uninstalled: other parts of the system may call them, and the programs can
+# still be started by name. Steam, the app store (Bazaar), the system updater
+# and the everyday KDE apps stay. KDE's System Monitor is hidden because the
+# Reimei Task Manager takes its place.
+HIDE_APPS=(
+    bazzite-documentation discourse io.github.ublue_os.yafti_gtk
+    Waydroid waydroid-container-restart waydroid.app.install waydroid.market
+    bbrew btop nvtop btrfs-assistant cardwire-gui webapp-manager
+    org.kde.plasma-systemmonitor org.kde.khelpcenter
+)
+for app in "${HIDE_APPS[@]}"; do
+    entry="/usr/share/applications/${app}.desktop"
+    [[ -f "${entry}" ]] || { echo "No menu entry ${app} in this image"; continue; }
+    sed -i -e '/^NoDisplay=/d' -e '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' "${entry}"
+done
+# Anything else whose visible name says Bazzite
 for entry in /usr/share/applications/*.desktop; do
     name="$(grep -m 1 '^Name=' "${entry}" | cut -d= -f2- || :)"
-    file="$(basename "${entry}")"
-    if [[ "${name,,}" == *bazzite* || "${file,,}" == *bazzite* ]]; then
-        echo "Removing the menu entry ${file} (${name})"
-        rm -f "${entry}"
+    if [[ "${name,,}" == *bazzite* ]]; then
+        echo "Hiding the menu entry $(basename "${entry}") (${name})"
+        sed -i -e '/^NoDisplay=/d' -e '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' "${entry}"
     fi
 done
 
@@ -363,8 +378,19 @@ for session in /usr/share/wayland-sessions/plasma*.desktop /usr/share/xsessions/
     sed -i -e '/^Name\[/d' -e '/^Comment\[/d' -e 's/^Name=.*/Name=Reimei/' -e 's/^Comment=.*/Comment=The Reimei desktop/' "${session}"
 done
 
-# Bazzite's wallpapers leave the wallpaper chooser
-find /usr/share/wallpapers -mindepth 1 -maxdepth 1 -iname '*bazzite*' -print -exec rm -rf {} + 2>/dev/null || :
+# Only Reimei's wallpapers in the wallpaper chooser. "Next" and "Default" are the
+# names Plasma falls back to, so they point at Reimei's.
+find /usr/share/wallpapers -mindepth 1 -maxdepth 1 ! -name 'Reimei*' -exec rm -rf {} +
+ln -s Reimei /usr/share/wallpapers/Next
+ln -s Reimei /usr/share/wallpapers/Default
+
+# The terminal opens without Bazzite's greeting
+rm -f /etc/profile.d/user-motd.sh /etc/profile.d/bazzite-neofetch.sh
+
+# System information: no "(Kinoite)" after the version, no Bazzite lines on the About page
+sed -i -E 's/^(VERSION="[^"(]*[^ "(]) *\([^)]*\)"/\1"/' /usr/lib/os-release
+sed -i '/[Bb]azzite/d' /etc/xdg/kcm-about-distrorc
+kwriteconfig6 --file /etc/xdg/kcm-about-distrorc --group General --key Website "https://github.com/PGNGamer/Reimei"
 
 echo "::group::Still to look at"
 echo "--- autostart"; ls /etc/xdg/autostart /etc/skel/.config/autostart 2>/dev/null || :
