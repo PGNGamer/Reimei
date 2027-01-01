@@ -32,22 +32,52 @@ chmod 0644 \
 # image means it is there on first boot and updates with every OS update.
 
 GE_REPO="https://github.com/GloriousEggroll/proton-ge-custom"
-GE_TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "${GE_REPO}/releases/latest")"
-GE_TAG="${GE_TAG##*/}"
-if [[ ! "${GE_TAG}" =~ ^GE-Proton[0-9]+-[0-9]+$ ]]; then
-    echo "Could not work out the latest GE-Proton version (got '${GE_TAG}')" >&2
+
+# Newest releases first. A release can exist for a while before its files are
+# uploaded, and the file names have changed between versions, so this reads each
+# release's own file list and takes the first release that has a download.
+GE_TAGS="$(curl -fsSL --retry 3 "${GE_REPO}/releases.atom" | grep -oE 'releases/tag/GE-Proton[0-9]+-[0-9]+' | sed 's|.*/||' | awk '!seen[$0]++' | head -n 6)"
+if [[ -z "${GE_TAGS}" ]]; then
+    echo "Could not read the list of GE-Proton releases" >&2
     exit 1
 fi
 
-curl -fL --retry 3 -o "/tmp/${GE_TAG}.tar.gz" "${GE_REPO}/releases/download/${GE_TAG}/${GE_TAG}.tar.gz"
-curl -fL --retry 3 -o "/tmp/${GE_TAG}.sha512sum" "${GE_REPO}/releases/download/${GE_TAG}/${GE_TAG}.sha512sum"
-(cd /tmp && sha512sum -c "${GE_TAG}.sha512sum")
+GE_TAG="" GE_FILE="" GE_SUM=""
+for tag in ${GE_TAGS}; do
+    files="$(curl -fsSL --retry 3 "${GE_REPO}/releases/expanded_assets/${tag}" |
+        grep -oE "releases/download/${tag}/[^\"]+" | sed 's|.*/||' | sort -u || :)"
+    echo "GE-Proton ${tag} files: ${files//$'\n'/ }"
+    archives="$(grep -E '\.tar\.(gz|xz|zst)$' <<<"${files}" | grep -viE 'aarch64|arm64' || :)"
+    # Prefer the plain name, then an x86_64 build, then whatever archive is left
+    GE_FILE="$(grep -E "^${tag}\.tar\." <<<"${archives}" | head -n 1 || :)"
+    [[ -n "${GE_FILE}" ]] || GE_FILE="$(grep -iE 'x86_64|amd64' <<<"${archives}" | head -n 1 || :)"
+    [[ -n "${GE_FILE}" ]] || GE_FILE="$(head -n 1 <<<"${archives}")"
+    if [[ -n "${GE_FILE}" ]]; then
+        GE_TAG="${tag}"
+        base="${GE_FILE%.tar.*}"
+        GE_SUM="$(grep -E "^${base}\.sha512sum$" <<<"${files}" | head -n 1 || :)"
+        break
+    fi
+done
+if [[ -z "${GE_TAG}" ]]; then
+    echo "None of the newest GE-Proton releases has a download yet" >&2
+    exit 1
+fi
+
+curl -fL --retry 3 -o "/tmp/${GE_FILE}" "${GE_REPO}/releases/download/${GE_TAG}/${GE_FILE}"
+if [[ -n "${GE_SUM}" ]]; then
+    curl -fL --retry 3 -o "/tmp/${GE_SUM}" "${GE_REPO}/releases/download/${GE_TAG}/${GE_SUM}"
+    (cd /tmp && sha512sum -c "${GE_SUM}")
+else
+    echo "This GE-Proton release publishes no checksum file; continuing without that check" >&2
+fi
 
 # Steam looks in this folder for extra compatibility tools on every start
 mkdir -p /usr/share/steam/compatibilitytools.d
-tar -xzf "/tmp/${GE_TAG}.tar.gz" --no-same-owner -C /usr/share/steam/compatibilitytools.d
-test -x "/usr/share/steam/compatibilitytools.d/${GE_TAG}/proton"
-rm -f "/tmp/${GE_TAG}.tar.gz" "/tmp/${GE_TAG}.sha512sum"
+GE_DIR="$(tar -tf "/tmp/${GE_FILE}" | head -n 1 | cut -d/ -f1)"
+tar -xf "/tmp/${GE_FILE}" --no-same-owner -C /usr/share/steam/compatibilitytools.d
+test -x "/usr/share/steam/compatibilitytools.d/${GE_DIR}/proton"
+rm -f "/tmp/${GE_FILE}" "/tmp/${GE_SUM:-none}"
 
 ### 3. Windows programs (.exe and .msi) #######################################
 # The tools themselves are in system_files (nokaze-run-exe and
