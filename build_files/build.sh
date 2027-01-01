@@ -252,7 +252,14 @@ systemctl enable reimei-graphics-match.timer
 # Firefox is part of the system itself, so it is there from the first start,
 # before anything has been downloaded, and it updates with the system.
 
-dnf5 install -y firefox
+# Firefox needs the H.264 video part from Cisco's repository, which Fedora
+# ships switched off in this image; it is switched on for this one install.
+FIREFOX_REPO=()
+if grep -qs '^\[fedora-cisco-openh264\]' /etc/yum.repos.d/*.repo; then
+    FIREFOX_REPO=(--enable-repo=fedora-cisco-openh264)
+fi
+ls /etc/yum.repos.d
+dnf5 install -y "${FIREFOX_REPO[@]}" firefox
 FIREFOX_DESKTOP="$(basename "$(find /usr/share/applications -maxdepth 1 -name '*firefox*.desktop' | sort | head -n 1)")"
 test -n "${FIREFOX_DESKTOP}"
 for kind in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do
