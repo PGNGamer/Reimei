@@ -19,3 +19,10 @@ replace "^PRETTY_NAME=.*" "PRETTY_NAME=\"Reimei\"" usr/lib/os-release
 ## installed PC where its updates come from was written with that name. Point it
 ## at the real image.
 replace "/Reimei:" "/@REIMEI_IMAGE@:" usr/share/anaconda/post-scripts/install_configure_upgrades.ks
+
+## Accounts: Fedora's KDE installer hides the "create a user" and "root password"
+## steps, because Fedora's own desktop asks for them on first start. Bazzite (and so
+## Reimei) has no such first-start step, so without this the installed PC would come
+## up at a login screen with no account to sign in to. Show both steps again.
+replace "^\s+UserSpoke\s*$" "" etc/anaconda/profile.d/fedora-kde.conf
+replace "^\s+PasswordSpoke\s*$" "" etc/anaconda/profile.d/fedora-kde.conf
