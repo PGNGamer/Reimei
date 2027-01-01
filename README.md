@@ -80,6 +80,14 @@ The page was tested in a browser, at desktop and phone width and with a stand-in
 
 Each extra app shows a plain pictogram. When the PC is online, the window looks up each app's own icon on Flathub and the page swaps it in; offline, and in the browser preview, the pictograms stay.
 
+## Updates and security
+
+- **The images are rebuilt every day.** The build workflow runs daily and starts from Bazzite's current `stable` image, so each build carries whatever security fixes Fedora and Bazzite have released: kernel, graphics drivers, system libraries, Steam and the rest. GE-Proton is refreshed in the same build.
+- **PCs update themselves.** This is Bazzite's own behaviour, unchanged: the system and the apps are downloaded in the background and the new system takes over at the next restart. Nobody has to press anything.
+- **A bad update can be undone.** The previous version stays on the PC and can be chosen from the boot menu.
+- **What it depends on.** Fixes arrive when Bazzite ships them, so Reimei is never ahead of Bazzite. If the daily build fails, PCs simply stay on the last good version until it is fixed; GitHub emails the repository owner when a run fails. The workflow also keeps its own schedule alive, because GitHub otherwise pauses scheduled runs in a repository that has had no activity for 60 days.
+- **Older NVIDIA cards.** The `reimei-nvidia-legacy` image uses NVIDIA's long-term driver for those cards, which gets security fixes but no new features, for as long as NVIDIA supports it.
+
 ## What will not work
 
 - **Games with kernel-level anti-cheat that blocks Linux.** Valorant, Fortnite, the recent Call of Duty and Battlefield games, Apex Legends, Rainbow Six Siege, League of Legends and a few others refuse to run on any Linux system. No setting changes that; those games need Windows. Check a specific game at [areweanticheatyet.com](https://areweanticheatyet.com) and [protondb.com](https://www.protondb.com).

@@ -439,8 +439,7 @@ h1 em { font-style: normal; background: linear-gradient(90deg, var(--deep), var(
         </div>
         <div class="queue" id="queue" data-in style="--i:11" aria-live="polite"><ul></ul></div>
         <div class="row" data-in style="--i:12">
-          <button class="btn primary" id="open-steam" type="button"><span>Open Steam</span><svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></button>
-          <button class="btn ghost" id="close" type="button">Go to the desktop</button>
+          <button class="btn primary" id="close" type="button"><span>Go to the desktop</span><svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></button>
         </div>
         <p class="note" data-in style="--i:13" id="done-note">Open this again any time from the app menu: Reimei Setup.</p>
       </div>
@@ -534,7 +533,6 @@ h1 em { font-style: normal; background: linear-gradient(90deg, var(--deep), var(
   $("#back").addEventListener("click", () => go(step - 1));
   $("#skip").addEventListener("click", () => { chosen.clear(); renderPicked(); go(steps.length - 1); });
   $("#close").addEventListener("click", () => send("finish"));
-  $("#open-steam").addEventListener("click", () => { send("launch", { target: "steam" }); send("finish"); });
   document.addEventListener("keydown", e => {
     if (e.target.closest("button") && (e.key === "Enter" || e.key === " ")) return;
     if (e.key === "Enter" && step < steps.length - 1) go(step + 1);
