@@ -250,20 +250,70 @@ systemctl enable reimei-graphics-match.timer
 
 ### 11. Firefox ###############################################################
 # Firefox is part of the system itself, so it is there from the first start,
-# before anything has been downloaded, and it updates with the system.
+# before anything has been downloaded. It is Mozilla's own build, unpacked into
+# /usr/lib/firefox: Fedora's package cannot be installed next to the video
+# codecs Bazzite ships. Each daily image build takes the current release, and
+# Firefox's own updater is off because the system is read-only.
 
-# Firefox needs the H.264 video part from Cisco's repository, which Fedora
-# ships switched off in this image; it is switched on for this one install.
-FIREFOX_REPO=()
-if grep -qs '^\[fedora-cisco-openh264\]' /etc/yum.repos.d/*.repo; then
-    FIREFOX_REPO=(--enable-repo=fedora-cisco-openh264)
+FIREFOX_URL="$(curl --fail --silent --show-error --retry 3 --head 'https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US' \
+    | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }' | tail -n 1)"
+FIREFOX_VERSION="$(sed -E 's#.*/releases/([^/]+)/.*#\1#' <<< "${FIREFOX_URL}")"
+FIREFOX_FILE="$(basename "${FIREFOX_URL}")"
+echo "Firefox ${FIREFOX_VERSION}: ${FIREFOX_URL}"
+[[ "${FIREFOX_URL}" == https://*mozilla*/releases/*/linux-x86_64/en-US/firefox-*.tar.* ]]
+curl --fail --silent --show-error --location --retry 3 -o "/tmp/${FIREFOX_FILE}" "${FIREFOX_URL}"
+# Mozilla publishes the SHA-256 of every file of a release
+FIREFOX_SUM="$(curl --fail --silent --show-error --location --retry 3 "https://ftp.mozilla.org/pub/firefox/releases/${FIREFOX_VERSION}/SHA256SUMS" \
+    | awk -v f="linux-x86_64/en-US/${FIREFOX_FILE}" '$2 == f { print $1 }')"
+test -n "${FIREFOX_SUM}"
+echo "${FIREFOX_SUM}  /tmp/${FIREFOX_FILE}" | sha256sum --check
+rm -rf /usr/lib/firefox
+tar -xf "/tmp/${FIREFOX_FILE}" -C /usr/lib
+rm -f "/tmp/${FIREFOX_FILE}"
+test -x /usr/lib/firefox/firefox
+ln -sf /usr/lib/firefox/firefox /usr/bin/firefox
+mkdir -p /usr/lib/firefox/distribution
+cat > /usr/lib/firefox/distribution/policies.json <<'POLICY'
+{
+  "policies": {
+    "DisableAppUpdate": true,
+    "DontCheckDefaultBrowser": true
+  }
+}
+POLICY
+install -Dm 0644 /usr/lib/firefox/browser/chrome/icons/default/default128.png /usr/share/icons/hicolor/128x128/apps/firefox.png
+install -Dm 0644 /usr/lib/firefox/browser/chrome/icons/default/default48.png /usr/share/icons/hicolor/48x48/apps/firefox.png
+cat > /usr/share/applications/firefox.desktop <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Firefox
+GenericName=Web Browser
+Comment=Browse the web
+Exec=firefox %u
+Icon=firefox
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
+StartupWMClass=firefox
+Actions=new-window;new-private-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=firefox --new-window %u
+
+[Desktop Action new-private-window]
+Name=New Private Window
+Exec=firefox --private-window %u
+DESKTOP
+# Every library Firefox needs must already be in the image; stop the build if one is missing
+if ldd /usr/lib/firefox/libxul.so /usr/lib/firefox/firefox-bin | grep 'not found'; then
+    echo "Firefox is missing the libraries listed above" >&2
+    exit 1
 fi
-ls /etc/yum.repos.d
-dnf5 install -y "${FIREFOX_REPO[@]}" firefox
-FIREFOX_DESKTOP="$(basename "$(find /usr/share/applications -maxdepth 1 -name '*firefox*.desktop' | sort | head -n 1)")"
-test -n "${FIREFOX_DESKTOP}"
+gtk-update-icon-cache -f /usr/share/icons/hicolor || :
 for kind in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do
-    kwriteconfig6 --file /etc/xdg/mimeapps.list --group "Default Applications" --key "${kind}" "${FIREFOX_DESKTOP}"
+    kwriteconfig6 --file /etc/xdg/mimeapps.list --group "Default Applications" --key "${kind}" firefox.desktop
 done
 
 ### 12. Its own OS ############################################################

@@ -7,6 +7,7 @@ numbers (from /proc and /sys) and ends tasks; the page in
 
     reimei-task-manager            open the window
     reimei-task-manager --sample   print one reading as JSON and exit (for testing)
+    reimei-task-manager --specs    print this PC's specs as JSON and exit
 """
 import glob
 import json
@@ -150,6 +151,73 @@ class Sampler:
                 "graphics": self._graphics(), "tasks": self._tasks(elapsed)}
 
 
+def specs(proc="/proc", sysfs="/sys", etc="/etc", run=subprocess.run):
+    """What this PC is made of, as a list of [section, [[label, value], ...]]."""
+    def first(text, key):
+        for line in text.splitlines():
+            name, _, value = line.partition(":")
+            if name.strip() == key:
+                return value.strip()
+        return ""
+
+    def dmi(name):
+        value = read(f"{sysfs}/devices/virtual/dmi/id/{name}").strip()
+        return "" if value.lower() in ("", "default string", "to be filled by o.e.m.", "system product name", "system manufacturer") else value
+
+    release = {}
+    for line in (read(f"{etc}/os-release") or read("/usr/lib/os-release")).splitlines():
+        key, _, value = line.partition("=")
+        release[key] = value.strip().strip('"')
+
+    cpuinfo = read(f"{proc}/cpuinfo")
+    cores = first(cpuinfo, "cpu cores")
+    threads = os.cpu_count() or 1
+    memory = first(read(f"{proc}/meminfo"), "MemTotal")
+    memory_bytes = int(memory.split()[0]) * 1024 if memory else 0
+
+    cards = []
+    try:
+        out = run(["lspci", "-mm"], capture_output=True, text=True, timeout=5).stdout
+        for line in out.splitlines():
+            parts = [x for x in line.split('"') if x.strip()]
+            if len(parts) >= 4 and any(kind in parts[1] for kind in ("VGA", "3D controller", "Display controller")):
+                cards.append(f"{parts[2]} {parts[3]}".strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    drives = []
+    for block in sorted(glob.glob(f"{sysfs}/block/*")):
+        name = os.path.basename(block)
+        if name.startswith(("loop", "ram", "zram", "dm-", "sr", "md")):
+            continue
+        try:
+            size = int(read(f"{block}/size").strip() or 0) * 512
+        except ValueError:
+            size = 0
+        if size <= 0:
+            continue
+        model = read(f"{block}/device/model").strip() or name
+        kind = "SSD" if read(f"{block}/queue/rotational").strip() == "0" else "Hard drive"
+        if read(f"{block}/removable").strip() == "1":
+            kind = "Removable"
+        drives.append([model, f"{size / 1e9:.0f} GB · {kind}"])
+
+    computer = " ".join(x for x in (dmi("sys_vendor"), dmi("product_name")) if x)
+    board = " ".join(x for x in (dmi("board_vendor"), dmi("board_name")) if x)
+    sections = [
+        ["System", [["Operating system", " ".join(x for x in (release.get("NAME", "Reimei"), release.get("VERSION", "")) if x)],
+                    ["Kernel", os.uname().release], ["PC name", os.uname().nodename]]],
+        ["Processor", [["Model", first(cpuinfo, "model name") or "Unknown"],
+                       ["Cores and threads", (f"{cores} cores, " if cores else "") + f"{threads} threads"]]],
+        ["Memory", [["Installed", f"{memory_bytes / 1024**3:.1f} GB"]]],
+        ["Graphics", [[f"Card {i + 1}" if len(cards) > 1 else "Card", card] for i, card in enumerate(cards)] or [["Card", "Unknown"]]],
+        ["Storage", drives or [["Drives", "None found"]]],
+    ]
+    if computer or board:
+        sections.append(["Computer", [pair for pair in (["Model", computer], ["Mainboard", board], ["BIOS", dmi("bios_version")]) if pair[1]]])
+    return sections
+
+
 def end_tasks(items, force, proc="/proc", kill=os.kill):
     """Ends the given [pid, started] pairs. Only this user's tasks, never this
     window, and only if the pid still is the task the page showed."""
@@ -171,6 +239,9 @@ def end_tasks(items, force, proc="/proc", kill=os.kill):
 
 def main(argv):
     sampler = Sampler()
+    if "--specs" in argv:
+        print(json.dumps(specs(), indent=1))
+        return 0
     if "--sample" in argv:
         sampler.sample()
         time.sleep(0.5)
@@ -200,6 +271,8 @@ def main(argv):
             return
         if message.get("action") == "sample":
             send("sample", sampler.sample())
+        elif message.get("action") == "specs":
+            send("specs", specs())
         elif message.get("action") == "end":
             send("ended", end_tasks(message.get("tasks"), message.get("force") is True))
 

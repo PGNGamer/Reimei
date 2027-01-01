@@ -55,12 +55,31 @@ td.num { text-align: right; }
 td .heat { display: inline-block; min-width: 64px; padding: 2px 8px; border-radius: 6px; text-align: right; }
 .empty { padding: 28px; text-align: center; color: var(--muted); }
 
+.tabs { display: flex; gap: 6px; padding: 14px 16px 0; }
+.tabs button { all: unset; box-sizing: border-box; padding: 8px 16px; border-radius: 10px; color: var(--muted); cursor: pointer; font-weight: 600; transition: background .15s, color .15s; }
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-selected=true] { background: var(--raised); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
+.tabs button:focus-visible { outline: 2px solid var(--light); }
+.view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.view[hidden] { display: none; }
+.specs { flex: 1; min-height: 0; overflow: auto; padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; align-content: start; -webkit-user-select: text; user-select: text; }
+.spec { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; min-width: 0; }
+.spec h2 { margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--light); }
+.spec dl { margin: 0; display: grid; gap: 8px; }
+.spec dt { color: var(--muted); font-size: 12.5px; }
+.spec dd { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .foot { display: flex; gap: 12px; align-items: center; padding: 12px 16px 16px; }
 .foot .status { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 720px) { .meters { grid-template-columns: 1fr 1fr; } .bar label span { display: none; } }
 </style>
 </head>
 <body>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" id="tab-running" aria-selected="true" aria-controls="view-running">Running</button>
+    <button type="button" role="tab" id="tab-specs" aria-selected="false" aria-controls="view-specs">Specs</button>
+  </div>
+
+  <div class="view" id="view-running" role="tabpanel" aria-labelledby="tab-running">
   <section class="meters" aria-label="System use">
     <div class="meter"><h2>Processor</h2><div class="value" id="cpu-v">0<small>%</small></div><div class="detail" id="cpu-d"> </div><canvas id="cpu-c"></canvas></div>
     <div class="meter"><h2>Memory</h2><div class="value" id="mem-v">0<small>GB</small></div><div class="detail" id="mem-d"> </div><canvas id="mem-c"></canvas></div>
@@ -89,6 +108,15 @@ td .heat { display: inline-block; min-width: 64px; padding: 2px 8px; border-radi
     <div class="status" id="status" role="status"> </div>
     <button type="button" class="btn" id="force" disabled title="For a task that does not close when asked">Force end</button>
     <button type="button" class="btn danger" id="end" disabled>End task</button>
+  </div>
+  </div>
+
+  <div class="view" id="view-specs" role="tabpanel" aria-labelledby="tab-specs" hidden>
+    <div class="specs" id="specs"><div class="empty">Reading this PC's specs…</div></div>
+    <div class="foot">
+      <div class="status" id="specs-status" role="status"> </div>
+      <button type="button" class="btn" id="copy">Copy specs</button>
+    </div>
   </div>
 
 <script>
@@ -181,6 +209,10 @@ function receive(kind, data) {
   if (kind === "sample") {
     lastSample = data; showMeters(data);
     groups = group(data.tasks, $("system").checked); showRows();
+  } else if (kind === "specs") {
+    specData = data;
+    $("specs").innerHTML = data.map(([title, rows]) => `<section class="spec"><h2>${esc(title)}</h2><dl>` +
+      rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("") + `</dl></section>`).join("");
   } else if (kind === "ended") {
     const n = data.ended.length, r = data.refused.length;
     $("status").textContent = n ? (n === 1 ? "Asked 1 task to end." : "Asked " + n + " tasks to end.") + (r ? " " + r + " could not be ended." : "")
@@ -211,6 +243,31 @@ function end(force) {
 }
 $("end").addEventListener("click", () => end(false));
 $("force").addEventListener("click", () => end(true));
+
+// ---- tabs and the specs page ----
+let specData = null;
+const demoSpecs = [["System", [["Operating system", "Reimei 45"], ["Kernel", "6.19.4-bazzite"], ["PC name", "reimei"]]],
+  ["Processor", [["Model", "Intel(R) Core(TM) i5-6300HQ CPU @ 2.30GHz"], ["Cores and threads", "4 cores, 4 threads"]]],
+  ["Memory", [["Installed", "15.5 GB"]]],
+  ["Graphics", [["Card 1", "Intel Corporation HD Graphics 530"], ["Card 2", "NVIDIA Corporation GM107M [GeForce GTX 960M]"]]],
+  ["Storage", [["Samsung SSD 860 EVO", "500 GB · SSD"], ["ST1000LM035", "1000 GB · Hard drive"]]],
+  ["Computer", [["Model", "ASUSTeK COMPUTER INC. GL552VW"], ["Mainboard", "ASUSTeK COMPUTER INC. GL552VW"], ["BIOS", "GL552VW.304"]]]];
+function showTab(name) {
+  for (const t of ["running", "specs"]) {
+    $("tab-" + t).setAttribute("aria-selected", String(t === name));
+    $("view-" + t).hidden = t !== name;
+  }
+  if (name === "specs" && !specData) { if (host) host.postMessage(JSON.stringify({ action: "specs" })); else receive("specs", demoSpecs); }
+  if (name === "running") Object.keys(history).forEach(k => spark($(k + "-c"), history[k], k === "net" ? 0 : 100));
+}
+$("tab-running").addEventListener("click", () => showTab("running"));
+$("tab-specs").addEventListener("click", () => showTab("specs"));
+$("copy").addEventListener("click", async () => {
+  if (!specData) return;
+  const text = specData.map(([title, rows]) => title + "\n" + rows.map(([k, v]) => "  " + k + ": " + v).join("\n")).join("\n\n");
+  try { await navigator.clipboard.writeText(text); $("specs-status").textContent = "Copied."; }
+  catch (e) { $("specs-status").textContent = "Could not copy. Select the text and copy it by hand."; }
+});
 
 // ---- example numbers, when there is no window behind the page ----
 let demoTasks = [["steam", 3.1, 412], ["Game.exe", 38.4, 5300], ["firefox", 6.2, 1480], ["firefox", 1.1, 420], ["heroic", .4, 310], ["plasmashell", 1.2, 520], ["kwin_wayland", 2.3, 290], ["dolphin", 0, 140], ["reimei-task-manager", .8, 180]]
