@@ -1,0 +1,221 @@
+#!/usr/bin/python3
+"""Reimei first start: the screens a new PC shows before anyone can sign in.
+
+Like Windows' first-start setup: connect to Wi-Fi (optional), pick the time
+zone, and create the first account. It runs once, as root, full screen, from
+reimei-first-start.service. When the account exists it exits 0 and the sign-in
+screen appears. If it cannot run, or "Use the standard setup" is chosen, it
+exits without creating anything and KDE's own first-start setup takes over, so
+a PC is never left without a way to make an account.
+
+    reimei-first-start             show the screens
+    reimei-first-start --selftest  print what it can see (time zones, networks) and exit
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+PAGE = Path("/usr/share/reimei/first-start/index.html")
+RUN_DIR = Path(os.environ.get("REIMEI_FIRST_START_DIR", "/run/reimei-first-start"))
+READY, CREATED = RUN_DIR / "ready", RUN_DIR / "created"
+USERNAME = re.compile(r"^[a-z_][a-z0-9_-]{0,30}$")
+RESERVED = {"root", "admin", "administrator", "wheel", "daemon", "bin", "sys", "nobody", "plasma-setup", "sddm", "plasmalogin", "gdm", "reimei"}
+
+
+def run(command, text_in=None, timeout=60):
+    try:
+        done = subprocess.run(command, input=text_in, capture_output=True, text=True, timeout=timeout, check=False)
+        return done.returncode, done.stdout, done.stderr
+    except (OSError, subprocess.SubprocessError) as error:
+        return 1, "", str(error)
+
+
+def time_zones(run=run):
+    code, out, _ = run(["timedatectl", "list-timezones", "--no-pager"])
+    zones = [z for z in out.split() if "/" in z] if code == 0 else []
+    return zones or ["America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York", "Europe/London", "Europe/Berlin", "Asia/Tokyo", "Australia/Sydney"]
+
+
+def split_terse(line):
+    """nmcli -t separates fields with ':' and escapes ':' inside a field as '\\:'."""
+    fields, current, escaped = [], "", False
+    for char in line:
+        if escaped:
+            current, escaped = current + char, False
+        elif char == "\\":
+            escaped = True
+        elif char == ":":
+            fields.append(current)
+            current = ""
+        else:
+            current += char
+    return fields + [current]
+
+
+def wifi_networks(run=run):
+    code, out, _ = run(["nmcli", "-t", "-f", "IN-USE,SIGNAL,SECURITY,SSID", "device", "wifi", "list", "--rescan", "auto"], timeout=30)
+    best = {}
+    for line in out.splitlines() if code == 0 else []:
+        fields = split_terse(line)
+        if len(fields) < 4 or not fields[3]:
+            continue
+        name = fields[3]
+        entry = {"name": name, "signal": int(fields[1] or 0), "locked": fields[2] not in ("", "--"), "connected": fields[0].strip() == "*"}
+        if name not in best or entry["connected"] or entry["signal"] > best[name]["signal"] and not best[name]["connected"]:
+            best[name] = entry
+    return sorted(best.values(), key=lambda n: (not n["connected"], -n["signal"]))[:25]
+
+
+def online(run=run):
+    code, out, _ = run(["nmcli", "-t", "-f", "STATE", "general"], timeout=10)
+    return code == 0 and out.strip().startswith("connected")
+
+
+def wifi_connect(name, password, run=run):
+    if not isinstance(name, str) or not name or len(name) > 64 or not isinstance(password, str) or len(password) > 128:
+        return "That network name or password is not valid."
+    command = ["nmcli", "--wait", "40", "device", "wifi", "connect", name]
+    if password:
+        command += ["password", password]
+    code, _, err = run(command, timeout=60)
+    if code == 0:
+        return ""
+    if "secrets" in err.lower() or "password" in err.lower() or "802-11-wireless-security" in err:
+        return "The password was not accepted. Check it and try again."
+    return "Could not connect to that network. Move closer to the router, or skip this step and connect later."
+
+
+def check_account(answers, existing_users):
+    """Returns (full name, user name, password, time zone or "", problem)."""
+    if not isinstance(answers, dict):
+        return None, None, None, "", "The form could not be read."
+    full = str(answers.get("name", "")).strip()
+    user = str(answers.get("user", "")).strip()
+    password = answers.get("password", "")
+    zone = str(answers.get("zone", "")).strip()
+    if not full or len(full) > 80 or any(c in full for c in ":,\n\r"):
+        return None, None, None, "", "Enter your name, without colons or commas."
+    if not USERNAME.match(user):
+        return None, None, None, "", "The user name must start with a letter and use only small letters, digits, - and _."
+    if user in RESERVED or user in existing_users:
+        return None, None, None, "", "That user name is already taken on this PC. Choose another."
+    if not isinstance(password, str) or len(password) < 4 or len(password) > 200 or "\n" in password or "\r" in password:
+        return None, None, None, "", "Choose a password of at least 4 characters."
+    if password != answers.get("again"):
+        return None, None, None, "", "The two passwords are not the same."
+    if zone and not re.match(r"^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){1,2}$", zone):
+        zone = ""
+    return full, user, password, zone, ""
+
+
+def existing_users(passwd="/etc/passwd"):
+    try:
+        return {line.split(":", 1)[0] for line in Path(passwd).read_text().splitlines() if line}
+    except OSError:
+        return set()
+
+
+def create_account(full, user, password, zone, run=run):
+    """Creates the first account (an administrator) and sets the time zone. Returns a problem or ""."""
+    code, _, err = run(["useradd", "--create-home", "--groups", "wheel", "--comment", full, "--shell", "/bin/bash", user])
+    if code != 0:
+        return "The account could not be created: " + (err.strip().splitlines() or ["unknown error"])[-1]
+    code, _, err = run(["chpasswd"], text_in=f"{user}:{password}\n")
+    if code != 0:
+        run(["userdel", "--remove", user])
+        return "The password could not be set: " + (err.strip().splitlines() or ["unknown error"])[-1]
+    if zone:
+        run(["timedatectl", "set-timezone", zone])
+    return ""
+
+
+class FirstStart:
+    def __init__(self, emit, finish, run=run, background=None):
+        self.emit, self.finish, self.run = emit, finish, run
+        self.background = background or (lambda work: threading.Thread(target=work, daemon=True).start())
+        self.created = False
+
+    def handle(self, text):
+        try:
+            message = json.loads(text)
+            action = message.get("action")
+        except (ValueError, AttributeError):
+            return
+        if action == "ready":
+            RUN_DIR.mkdir(parents=True, exist_ok=True)
+            READY.write_text("ready\n")
+            self.emit({"type": "state", "zones": time_zones(self.run), "online": online(self.run)})
+        elif action == "networks":
+            self.background(lambda: self.emit({"type": "networks", "networks": wifi_networks(self.run), "online": online(self.run)}))
+        elif action == "connect":
+            name, password = message.get("name"), message.get("password", "")
+            self.background(lambda: self.emit({"type": "connected", "problem": wifi_connect(name, password, self.run), "online": online(self.run)}))
+        elif action == "create" and not self.created:
+            full, user, password, zone, problem = check_account(message.get("answers"), existing_users())
+            if not problem:
+                problem = create_account(full, user, password, zone, self.run)
+            if problem:
+                self.emit({"type": "created", "ok": False, "problem": problem})
+                return
+            self.created = True
+            RUN_DIR.mkdir(parents=True, exist_ok=True)
+            CREATED.write_text(user + "\n")
+            self.emit({"type": "created", "ok": True, "user": user})
+        elif action == "finish" and self.created:
+            self.finish(0)
+        elif action == "standard" and not self.created:
+            self.finish(3)
+
+
+def main(argv):
+    if "--selftest" in argv:
+        print(json.dumps({"zones": len(time_zones()), "online": online(), "networks": wifi_networks(), "users": sorted(existing_users())[:5]}, indent=1))
+        return 0
+
+    # Runs as root before anyone has signed in; WebKit's own sandbox cannot start there.
+    os.environ.setdefault("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1")
+    # WebKit's default renderer draws incorrectly with some NVIDIA drivers
+    os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    gi.require_version("WebKit", "6.0")
+    from gi.repository import Gdk, GLib, Gtk, WebKit
+
+    loop = GLib.MainLoop()
+    state = {"code": 1}
+
+    def emit(message):
+        script = "window.ReimeiFirstStart && window.ReimeiFirstStart.receive(%s);" % json.dumps(message)
+        GLib.idle_add(lambda: state["view"].evaluate_javascript(script, -1, None, None, None, None) and False)
+
+    def finish(code):
+        state["code"] = code
+        GLib.idle_add(loop.quit)
+
+    first = FirstStart(emit, finish)
+    manager = WebKit.UserContentManager()
+    manager.connect("script-message-received::reimei", lambda _m, value: first.handle(value.to_string()))
+    manager.register_script_message_handler("reimei", None)
+    view = WebKit.WebView(user_content_manager=manager)
+    background = Gdk.RGBA()
+    background.parse("#070e15")
+    view.set_background_color(background)
+    view.connect("context-menu", lambda *_args: True)
+    view.load_uri("file://" + str(PAGE))
+    state["view"] = view
+    window = Gtk.Window(title="Reimei")
+    window.set_child(view)
+    window.connect("close-request", lambda *_args: loop.quit() or False)
+    window.fullscreen()
+    window.present()
+    loop.run()
+    return state["code"]
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

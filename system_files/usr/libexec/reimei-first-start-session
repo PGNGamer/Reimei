@@ -1,0 +1,52 @@
+#!/usr/bin/bash
+# Started by reimei-first-start.service on a new PC's first start, before the
+# sign-in screen. Shows Reimei's first-start screens full screen (in "cage", a
+# tiny display server that shows one window).
+#
+# Exit 0 only when the account was created: then KDE's own first-start setup is
+# marked as done too, so it never shows. Anything else (the screens did not come
+# up, they crashed, "Use the standard setup" was chosen) exits 1 and leaves KDE's
+# setup to run, so there is always a way to create an account.
+
+RUN=/run/reimei-first-start
+DONE=/etc/reimei-first-start-done
+mkdir -p "${RUN}"
+rm -f "${RUN}/ready" "${RUN}/created"
+
+# An account already exists (this is not a new PC): nothing to do, ever again
+if awk -F: '$3 >= 1000 && $3 < 60000 { found = 1 } END { exit !found }' /etc/passwd; then
+    touch "${DONE}"
+    exit 0
+fi
+
+export XDG_SESSION_TYPE=wayland
+export GDK_BACKEND=wayland
+export WLR_LIBINPUT_NO_DEVICES=1
+
+cage -s -- /usr/libexec/reimei-first-start &
+pid=$!
+
+# If the first screen has not appeared within a minute, give up
+waited=0
+until [[ -e "${RUN}/ready" ]]; do
+    if ! kill -0 "${pid}" 2>/dev/null; then
+        echo "reimei-first-start: the screens stopped before they appeared"
+        break
+    fi
+    if ((waited >= 600)); then
+        echo "reimei-first-start: the screens did not appear in time"
+        kill "${pid}" 2>/dev/null
+        break
+    fi
+    sleep 0.1
+    waited=$((waited + 1))
+done
+wait "${pid}" 2>/dev/null
+
+if [[ -s "${RUN}/created" ]]; then
+    touch "${DONE}" /etc/plasma-setup-done
+    echo "reimei-first-start: account created"
+    exit 0
+fi
+echo "reimei-first-start: no account created; the standard setup follows"
+exit 1

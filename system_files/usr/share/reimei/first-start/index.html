@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welcome to Reimei</title>
+<style>
+/* Reimei first start. Shown before sign-in on a new PC, so it is kept still and light
+   to draw: no blur, no moving backgrounds. Layout: logo and steps on the left third,
+   one question at a time on the right. */
+:root {
+  color-scheme: dark;
+  --ink: #070e15; --surface: #0d1822; --raised: #13222f; --line: rgba(150, 190, 230, .16);
+  --text: #eaf0f6; --muted: #8f9cac; --accent: #029fdb; --light: #68c8f0; --deep: #0778c0; --ok: #46d39a; --bad: #ff8a7d;
+  --font: "Inter", "Noto Sans", "Segoe UI", system-ui, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: linear-gradient(135deg, #0b1c28, var(--ink) 55%); color: var(--text); font: 17px/1.55 var(--font); display: grid; grid-template-columns: minmax(260px, 34%) 1fr; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
+h1 { font-size: clamp(30px, 3.4vw, 46px); font-weight: 650; line-height: 1.1; margin: 0 0 12px; text-wrap: balance; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+
+aside { padding: 56px 44px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 40px; background: linear-gradient(180deg, rgba(2,159,219,.10), transparent 60%); }
+aside svg.logo { width: min(220px, 80%); height: auto; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; color: var(--muted); }
+.steps li { display: flex; align-items: center; gap: 12px; }
+.steps li::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); flex: none; }
+.steps li.now { color: var(--text); font-weight: 600; }
+.steps li.now::before { border-color: var(--light); background: var(--light); }
+.steps li.done::before { border-color: var(--ok); background: var(--ok); }
+aside .foot { margin-top: auto; font-size: 13.5px; }
+
+main { padding: 56px clamp(28px, 6vw, 96px); display: flex; flex-direction: column; min-width: 0; overflow: auto; }
+section { display: none; flex-direction: column; gap: 22px; max-width: 640px; margin-block: auto; }
+section.on { display: flex; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 8px; }
+.btn { border: 0; border-radius: 12px; padding: 13px 26px; font-weight: 600; cursor: pointer; background: linear-gradient(90deg, var(--deep), var(--accent) 50%, var(--light)); color: #03121c; }
+.btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); font-weight: 500; }
+.btn[disabled] { opacity: .4; pointer-events: none; }
+.link { background: none; border: 0; padding: 0; color: var(--muted); text-decoration: underline; cursor: pointer; font-size: 14px; }
+label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
+input[type=text], input[type=password], select { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; color: var(--text); font-size: 17px; width: 100%; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.check { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 14px; cursor: pointer; }
+.check input { width: 17px; height: 17px; accent-color: var(--accent); }
+.problem { color: var(--bad); min-height: 1.5em; font-size: 15px; }
+.nets { display: grid; gap: 8px; max-height: 300px; overflow: auto; }
+.net { display: flex; justify-content: space-between; gap: 14px; align-items: center; text-align: left; background: var(--surface); border: 1.5px solid var(--line); border-radius: 12px; padding: 12px 16px; cursor: pointer; width: 100%; }
+.net[aria-pressed=true] { border-color: var(--accent); background: #10293a; }
+.net small { color: var(--muted); white-space: nowrap; }
+.net b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pill { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 13.5px; border: 1px solid var(--line); color: var(--muted); }
+.pill.ok { color: var(--ok); border-color: rgba(70, 211, 154, .5); }
+@media (max-width: 760px) { body { grid-template-columns: 1fr; } aside { display: none; } .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<aside>
+  <svg class="logo" viewBox="10 84 486 296" role="img" aria-label="Reimei">
+    <defs><linearGradient id="nk" x1="0" x2="1"><stop offset="0" stop-color="#0778c0"/><stop offset=".5" stop-color="#029fdb"/><stop offset="1" stop-color="#68c8f0"/></linearGradient></defs>
+    <path fill="url(#nk)" d="M40 300L40 211L167 84L345 84L472 211L472 300L432 300L432 227L329 124L183 124L80 227L80 300ZM161.2 265.8C164.5 269.1 168.1 273.9 169.8 277L180.7 270.6C178.9 267.4 175.2 263.1 171.6 260.1ZM147.4 284.5 153.4 295.8C162.4 292.5 173.4 288 183.9 283.9L182.1 274.1C169.3 278 156.2 282.1 147.4 284.5ZM217.3 259.5C215 262.9 210.8 268.2 207.8 271.4L217.8 276.3C220.9 273.3 224.9 269.1 228.8 264.7ZM205.3 187.5C202.7 196.4 198.1 205.2 192 211.6V207.6H174.5V200.3C180.8 199.3 186.8 198 191.8 196.4L183.9 187.6C173.6 190.7 155.7 192.6 140.5 193.5C141.7 196 143.1 200.2 143.5 202.8C149.1 202.7 155.2 202.3 161.3 201.8V207.6H140.4V218.2H158C152.6 224.9 144.9 231.4 138 235.1C140.8 237.3 144.7 241.5 146.5 244.5C151.5 241.2 156.7 236.3 161.3 230.8V242.7H174.5V228.5C178.4 231.2 182.6 234.4 185.4 236.5C174.8 245.1 157.3 253.1 139.4 257.3C141.8 260.2 144.9 265.6 146.3 268.8C164.7 263.8 184.2 254.3 194.7 245.2C206.2 254.9 227.3 264 243 268.1C245 264.5 248.1 259.2 251 256C233.1 252.6 214.4 245.6 200.9 234.7H188.1L192.9 227.5C190 225.7 179.7 220.4 175.1 218.2H192V217.7C194.6 219.3 197.3 221.3 198.9 222.6C202 219.6 205.1 215.8 207.8 211.6H214.3C210.8 219.5 205.6 226.6 199.2 231.4C202.2 233 207.5 236.5 209.9 238.5C217 232.2 223.6 222.5 227.8 211.6H233.8C232.9 223.8 231.7 229 230.6 230.5C229.6 231.6 228.6 231.8 227.2 231.8C225.8 231.8 223 231.8 219.8 231.5C221.6 234.6 222.8 239.6 223 243.2C227.3 243.4 231.5 243.3 233.9 242.8C236.9 242.5 239 241.5 241.2 238.9C244.1 235.5 245.6 226.2 246.9 204.7C247.2 203 247.3 199.8 247.3 199.8H214.3C215.6 196.7 216.9 193.5 217.9 190.1ZM187.7 253.7V287.3C187.7 288.6 187.4 288.9 186.1 288.9C185 288.9 181.3 288.9 177.9 288.8C179.5 291.9 181 296.5 181.6 300C188.1 300 192.9 299.9 196.6 298.1C200.3 296.3 201.3 293.4 201.3 287.7V282.9C212.5 286.6 225.8 292.3 233.5 296.5L241.8 287.2C233.3 283 218.7 277.3 207.2 273.7L201.3 279.8V253.7ZM293 233.3V251.7H276.9V233.3ZM293 219.9H276.9V202.3H293ZM263.1 188.7V276.2H276.9V265.3H306.8V188.7ZM357.1 200.8V216.7H330.2V200.8ZM315.4 187V232.2C315.4 251.2 313.6 274.6 292.4 290C295.6 291.9 301.5 297.1 303.7 300C317.8 289.6 324.5 274.7 327.7 259.7H357.1V281.8C357.1 283.9 356.2 284.7 354 284.7C351.9 284.8 344.3 284.9 337.5 284.5C339.8 288.3 342.1 294.9 342.8 299C353.2 299 360.5 298.6 365.3 296.3C370.2 293.8 371.9 289.8 371.9 281.9V187ZM357.1 230.2V246.2H329.5C330 241.4 330.2 236.6 330.2 232.3V230.2ZM32 328L496 328L474 380L10 380Z"/>
+  </svg>
+  <ol class="steps" id="steps">
+    <li>Welcome</li>
+    <li>Internet</li>
+    <li>Your account</li>
+    <li>Ready</li>
+  </ol>
+  <p class="foot muted" id="preview-note" hidden>Preview. Nothing on this device is changed.</p>
+</aside>
+
+<main>
+  <section class="on" aria-labelledby="h0">
+    <h1 id="h0">Welcome to Reimei</h1>
+    <p class="muted">Two quick steps and this PC is yours: connect to the internet if you like, then create your account.</p>
+    <div class="row"><button class="btn" type="button" id="begin">Get started</button></div>
+    <div class="row"><button class="link" type="button" id="standard">Use the standard setup instead</button></div>
+  </section>
+
+  <section aria-labelledby="h1">
+    <h1 id="h1">Connect to the internet</h1>
+    <p class="muted">Reimei uses the internet to add your apps and, on a PC with an NVIDIA card, its graphics driver. You can skip this and connect later from the taskbar.</p>
+    <p><span class="pill" id="online">Checking the connection…</span></p>
+    <div class="nets" id="nets" aria-label="Wi-Fi networks"></div>
+    <label id="wifi-pass-row" hidden>Wi-Fi password<input type="password" id="wifi-pass" autocomplete="off"></label>
+    <p class="problem" id="net-problem" role="alert"></p>
+    <div class="row">
+      <button class="btn ghost" type="button" data-back>Back</button>
+      <button class="btn ghost" type="button" id="rescan">Look again</button>
+      <button class="btn ghost" type="button" id="connect" disabled>Connect</button>
+      <button class="btn" type="button" id="net-next">Skip for now</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="h2">
+    <h1 id="h2">Create your account</h1>
+    <p class="muted">This is the account you sign in with. It can install apps and change settings.</p>
+    <div class="two">
+      <label>Your name<input type="text" id="name" autocomplete="off" maxlength="80"></label>
+      <label>User name<input type="text" id="user" autocomplete="off" maxlength="31" spellcheck="false"></label>
+    </div>
+    <div class="two">
+      <label>Password<input type="password" id="password" autocomplete="off"></label>
+      <label>Password again<input type="password" id="again" autocomplete="off"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="show">Show the passwords (the keyboard is set to the US layout until you change it in Settings)</label>
+    <label>Time zone<select id="zone"></select></label>
+    <p class="problem" id="acct-problem" role="alert"></p>
+    <div class="row">
+      <button class="btn ghost" type="button" data-back>Back</button>
+      <button class="btn" type="button" id="create">Create account</button>
+    </div>
+  </section>
+
+  <section aria-labelledby="h3">
+    <h1 id="h3">You are all set</h1>
+    <p class="muted" id="done-text">Your account is ready. Next comes the sign-in screen; after you sign in, Reimei Setup helps you pick a wallpaper, colours and apps.</p>
+    <div class="row"><button class="btn" type="button" id="finish">Go to sign-in</button></div>
+  </section>
+</main>
+
+<script>
+// The window (reimei-first-start) answers these messages. Opened in a browser, the page
+// runs with example answers and changes nothing.
+const host = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.reimei;
+const $ = id => document.getElementById(id);
+const sections = [...document.querySelectorAll("main section")];
+let step = 0, chosen = null, isOnline = false, busy = false, userEdited = false;
+const send = (action, data = {}) => host ? host.postMessage(JSON.stringify({ action, ...data })) : preview(action, data);
+
+function go(n) {
+  step = Math.max(0, Math.min(sections.length - 1, n));
+  sections.forEach((s, i) => s.classList.toggle("on", i === step));
+  [...$("steps").children].forEach((li, i) => { li.classList.toggle("now", i === step); li.classList.toggle("done", i < step); });
+  if (step === 1) send("networks");
+  const first = sections[step].querySelector("input, .btn:not(.ghost)");
+  if (first) first.focus();
+}
+document.querySelectorAll("[data-back]").forEach(b => b.addEventListener("click", () => go(step - 1)));
+$("begin").addEventListener("click", () => go(1));
+$("standard").addEventListener("click", () => send("standard"));
+
+// ---- internet ----
+function showOnline(on) {
+  isOnline = on;
+  $("online").textContent = on ? "Connected to the internet" : "Not connected";
+  $("online").classList.toggle("ok", on);
+  $("net-next").textContent = on ? "Next" : "Skip for now";
+}
+function showNetworks(list) {
+  $("nets").innerHTML = "";
+  for (const n of list) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "net"; b.setAttribute("aria-pressed", String(chosen && chosen.name === n.name));
+    const name = document.createElement("b"); name.textContent = n.name;
+    const info = document.createElement("small"); info.textContent = (n.connected ? "Connected · " : "") + (n.locked ? "Password" : "Open") + " · " + n.signal + "%";
+    b.append(name, info);
+    b.addEventListener("click", () => { chosen = n; $("wifi-pass-row").hidden = !n.locked || n.connected; $("connect").disabled = n.connected; $("net-problem").textContent = ""; showNetworks(list); if (n.locked && !n.connected) $("wifi-pass").focus(); });
+    $("nets").append(b);
+  }
+  if (!list.length) { const p = document.createElement("p"); p.className = "muted"; p.textContent = isOnline ? "No Wi-Fi networks are listed, but this PC is already online through a cable." : "No Wi-Fi networks found. Plug in a network cable, or skip this step."; $("nets").append(p); }
+}
+$("rescan").addEventListener("click", () => send("networks"));
+$("connect").addEventListener("click", () => {
+  if (!chosen || busy) return;
+  busy = true; $("connect").disabled = true; $("net-problem").textContent = ""; $("online").textContent = "Connecting to " + chosen.name + "…";
+  send("connect", { name: chosen.name, password: $("wifi-pass").value });
+});
+$("wifi-pass").addEventListener("keydown", e => { if (e.key === "Enter") $("connect").click(); });
+$("net-next").addEventListener("click", () => go(2));
+
+// ---- account ----
+$("name").addEventListener("input", () => {
+  if (userEdited) return;
+  $("user").value = $("name").value.trim().toLowerCase().normalize("NFD").replace(/[^a-z0-9 _-]/g, "").split(/\s+/)[0].replace(/^[^a-z_]+/, "").slice(0, 31);
+});
+$("user").addEventListener("input", () => { userEdited = true; });
+$("show").addEventListener("change", () => { const t = $("show").checked ? "text" : "password"; $("password").type = t; $("again").type = t; });
+$("create").addEventListener("click", () => {
+  if (busy) return;
+  busy = true; $("create").disabled = true; $("acct-problem").textContent = "";
+  send("create", { answers: { name: $("name").value, user: $("user").value, password: $("password").value, again: $("again").value, zone: $("zone").value } });
+});
+$("again").addEventListener("keydown", e => { if (e.key === "Enter") $("create").click(); });
+$("finish").addEventListener("click", () => send("finish"));
+
+function receive(msg) {
+  if (!msg) return;
+  if (msg.type === "state") {
+    const guess = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    $("zone").innerHTML = "";
+    for (const z of msg.zones) { const o = document.createElement("option"); o.value = z; o.textContent = z.replace(/_/g, " "); $("zone").append(o); }
+    if (msg.zones.includes(guess) && guess !== "UTC") $("zone").value = guess; else if (msg.zones.includes("America/Los_Angeles")) $("zone").value = "America/Los_Angeles";
+    showOnline(msg.online);
+  } else if (msg.type === "networks") { showOnline(msg.online); showNetworks(msg.networks);
+  } else if (msg.type === "connected") {
+    busy = false; showOnline(msg.online); $("connect").disabled = false; $("net-problem").textContent = msg.problem || "";
+    if (!msg.problem) { $("wifi-pass").value = ""; $("wifi-pass-row").hidden = true; send("networks"); }
+  } else if (msg.type === "created") {
+    busy = false; $("create").disabled = false;
+    if (msg.ok) { $("password").value = $("again").value = ""; go(3); setTimeout(() => send("finish"), 6000); }
+    else $("acct-problem").textContent = msg.problem || "The account could not be created.";
+  }
+}
+window.ReimeiFirstStart = { receive };
+
+// ---- preview only ----
+function preview(action, data) {
+  $("preview-note").hidden = false;
+  if (action === "ready") receive({ type: "state", zones: ["America/Los_Angeles", "America/New_York", "Europe/London", "Asia/Tokyo"], online: false });
+  else if (action === "networks") setTimeout(() => receive({ type: "networks", online: isOnline, networks: [{ name: "Home network", signal: 82, locked: true, connected: isOnline }, { name: "Cafe", signal: 48, locked: false, connected: false }] }), 300);
+  else if (action === "connect") setTimeout(() => receive({ type: "connected", problem: data.password === "wrong" ? "The password was not accepted. Check it and try again." : "", online: data.password !== "wrong" }), 700);
+  else if (action === "create") setTimeout(() => receive(data.answers.password.length < 4 ? { type: "created", ok: false, problem: "Choose a password of at least 4 characters." } : data.answers.password !== data.answers.again ? { type: "created", ok: false, problem: "The two passwords are not the same." } : { type: "created", ok: true, user: data.answers.user }), 500);
+  else if (action === "standard") $("standard").textContent = "In this preview there is no standard setup to open.";
+  else if (action === "finish") $("done-text").textContent = "This is a preview, so nothing was created. On a new PC the sign-in screen comes next.";
+}
+go(0);
+send("ready");
+</script>
+</body>
+</html>

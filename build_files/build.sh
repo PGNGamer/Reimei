@@ -401,3 +401,18 @@ echo "--- os-release"; cat /usr/lib/os-release
 echo "--- files that still mention Bazzite"
 grep -rIli bazzite /usr/share/applications /etc/xdg /etc/skel /etc/profile.d /usr/share/plasma /usr/share/ublue-os 2>/dev/null | head -n 80 || :
 echo "::endgroup::"
+
+### 13. Reimei's own first start ##############################################
+# On a new PC's first start, before the sign-in screen, Reimei shows its own
+# screens to connect to Wi-Fi and create the first account
+# (reimei-first-start.service, shown full screen by "cage", a display server
+# that shows one window). KDE's first-start setup from section 7 stays
+# installed as the fallback: it runs only if Reimei's did not create an account.
+
+dnf5 install -y cage
+systemctl enable reimei-first-start.service
+
+echo "::group::KDE first-start setup, for reference"
+systemctl cat plasma-setup.service || :
+rpm -ql plasma-setup | grep -v -E '/locale/|\.mo$|/doc/|/licenses/' | head -n 60 || :
+echo "::endgroup::"

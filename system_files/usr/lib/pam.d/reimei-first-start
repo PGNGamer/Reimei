@@ -1,0 +1,5 @@
+# Gives the first-start screens a seat on the display (see reimei-first-start.service)
+auth     required pam_permit.so
+account  required pam_permit.so
+session  required pam_unix.so
+session  required pam_systemd.so class=greeter
