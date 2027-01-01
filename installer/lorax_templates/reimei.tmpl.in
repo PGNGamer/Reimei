@@ -20,9 +20,20 @@ replace "^PRETTY_NAME=.*" "PRETTY_NAME=\"Reimei\"" usr/lib/os-release
 ## at the real image.
 replace "/Reimei:" "/@REIMEI_IMAGE@:" usr/share/anaconda/post-scripts/install_configure_upgrades.ks
 
-## Accounts: Fedora's KDE installer hides the "create a user" and "root password"
-## steps, because Fedora's own desktop asks for them on first start. Bazzite (and so
-## Reimei) has no such first-start step, so without this the installed PC would come
-## up at a login screen with no account to sign in to. Show both steps again.
-replace "^\s+UserSpoke\s*$" "" etc/anaconda/profile.d/fedora-kde.conf
-replace "^\s+PasswordSpoke\s*$" "" etc/anaconda/profile.d/fedora-kde.conf
+## Accounts: Fedora's KDE installer does not ask for a user, because the first-start
+## setup on the installed PC (plasma-setup) does. Reimei ships that first-start setup,
+## so the installer is left as Fedora has it.
+
+## Reimei's own installer screens. They need a web view, which the installer's small
+## system does not have by default.
+installpkg webkitgtk6.0 python3-gobject
+run_pkg_transaction
+mkdir usr/libexec/reimei-installer
+runcmd cp /github/workspace/installer/ui/index.html /github/workspace/installer/ui/app.py /github/workspace/installer/ui/start ${root}/usr/libexec/reimei-installer/
+runcmd chmod 0755 ${root}/usr/libexec/reimei-installer/start ${root}/usr/libexec/reimei-installer/app.py
+## Start them in place of the installer in its main window; they start the installer themselves when done
+replace "-n main anaconda" "-n main /usr/libexec/reimei-installer/start" usr/share/anaconda/tmux.conf
+## Stop the build if that line was not found, so a changed file cannot silently drop the screens
+runcmd grep -q reimei-installer/start ${root}/usr/share/anaconda/tmux.conf
+## For the build log: what this installer version's settings look like
+runcmd cat ${root}/usr/share/anaconda/tmux.conf ${root}/etc/anaconda/profile.d/fedora-kde.conf ${root}/usr/share/anaconda/interactive-defaults.ks

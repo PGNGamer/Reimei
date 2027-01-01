@@ -1,0 +1,628 @@
+<title>Reimei installer</title>
+<meta name="claude:search" content="Installer screens for Reimei, a gaming operating system. Animated steps to choose the drive to install on and confirm before anything is erased. Dark blue-black design with a moving beam of light and the Reimei logo. An operating system setup wizard.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/*FONTS*/
+/* Layout: one full-screen stage. A beam of light drifts behind everything and moves to a new
+   place for each step; the step's content sits in the middle, progress on top, controls below. */
+:root {
+  color-scheme: dark;
+  --ink: #05080d;          /* ground */
+  --surface: #0d131b;      /* cards */
+  --surface-up: #151d28;   /* raised / hover */
+  --line: rgba(150, 190, 230, .14);
+  --text: #eaf0f6;
+  --muted: #8f9cac;
+  --deep: #0778c0;         /* logo, left edge */
+  --light: #68c8f0;        /* logo, right edge */
+  --accent: #029fdb;       /* logo, middle; the user can change it in step 2 */
+  --accent-ink: #03121c;   /* text on accent */
+  --ok: #46d39a;
+  --bad: #ff7a6b;
+  --font-display: "Reimei Display", "Inter Display", "Inter", system-ui, sans-serif;
+  --font-body: "Reimei Text", "Inter", "Noto Sans", system-ui, sans-serif;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-out: cubic-bezier(.16, 1, .3, 1);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  background: var(--ink); color: var(--text);
+  font: 400 16px/1.55 var(--font-body);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--light); outline-offset: 3px; border-radius: 6px; }
+
+/* ---------- moving background ---------- */
+.sky { position: fixed; inset: 0; overflow: hidden; z-index: 0; pointer-events: none; }
+.sky::before { /* soft top-to-bottom depth */
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(120% 90% at 50% 0%, #0d1826 0%, var(--ink) 60%);
+}
+.beam {
+  position: absolute; left: 50%; top: 50%; width: 220vmax; height: 46vmax;
+  margin: -23vmax 0 0 -110vmax;
+  transform: translate3d(var(--bx, 0), var(--by, 6vh), 0) rotate(var(--br, -24deg));
+  transition: transform 1.6s var(--ease-out), opacity 1.2s ease;
+  opacity: var(--bo, .9);
+}
+.beam i {
+  position: absolute; inset: 0;
+  background:
+    linear-gradient(to bottom, transparent 47.2%, color-mix(in srgb, var(--light) 70%, white) 50%, transparent 52.8%),
+    linear-gradient(to bottom, transparent 20%, color-mix(in srgb, var(--accent) 55%, transparent) 50%, transparent 80%);
+  -webkit-mask-image: linear-gradient(to right, transparent 8%, #000 35%, #000 70%, transparent 96%);
+          mask-image: linear-gradient(to right, transparent 8%, #000 35%, #000 70%, transparent 96%);
+  filter: blur(14px);
+  animation: breathe 9s ease-in-out infinite;
+}
+.beam i + i { /* a second, fainter band that slides along the first */
+  filter: blur(40px); opacity: .55;
+  animation: slide 14s ease-in-out infinite;
+}
+@keyframes breathe { 50% { opacity: .72; transform: scaleY(1.12); } }
+@keyframes slide { 0%, 100% { transform: translateX(-6%) scaleY(1.6); } 50% { transform: translateX(6%) scaleY(1.25); } }
+#motes { position: absolute; inset: 0; width: 100%; height: 100%; }
+.grain { /* fine noise so the gradients never band */
+  position: absolute; inset: -50%; opacity: .06;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: grain 1.2s steps(4) infinite;
+}
+@keyframes grain { 25% { transform: translate(-3%, 2%); } 50% { transform: translate(2%, -3%); } 75% { transform: translate(-2%, -2%); } }
+.vignette { position: absolute; inset: 0; background: radial-gradient(90% 80% at 50% 45%, transparent 40%, rgba(2, 4, 8, .7) 100%); }
+
+/* ---------- frame ---------- */
+.app {
+  position: relative; z-index: 1; height: 100%;
+  display: grid; grid-template-rows: auto 1fr auto;
+  padding-block: 18px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.top { display: flex; align-items: center; gap: 16px; max-width: 1100px; width: 100%; margin: 0 auto; }
+.mark { width: 34px; height: 22px; flex: none; }
+.brand { font: 500 14px/1 var(--font-body); letter-spacing: .22em; text-transform: uppercase; color: var(--text); }
+.preview-note { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 4px 10px; white-space: nowrap; }
+.progress { flex: 1; display: flex; gap: 6px; min-width: 40px; }
+.progress span { flex: 1; height: 2px; border-radius: 2px; background: var(--line); overflow: hidden; position: relative; }
+.progress span::after {
+  content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--deep), var(--light));
+  transform: scaleX(0); transform-origin: left; transition: transform .7s var(--ease-out);
+}
+.progress span.done::after { transform: scaleX(1); }
+.skip { font-size: 13px; color: var(--muted); padding: 6px 4px; transition: color .2s; white-space: nowrap; }
+.skip:hover { color: var(--text); }
+
+.stage { position: relative; min-height: 0; }
+.step {
+  position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden;
+  display: grid; align-content: safe center; justify-items: center;
+  padding-block: 20px; visibility: hidden; opacity: 0;
+}
+.step.active { visibility: visible; opacity: 1; }
+.step.leaving { visibility: visible; animation: leave .45s var(--ease) both; }
+@keyframes leave { to { opacity: 0; transform: translate3d(calc(var(--dir, 1) * -40px), 0, 0) scale(.985); filter: blur(6px); } }
+.inner { width: 100%; max-width: 980px; display: grid; gap: 28px; justify-items: center; text-align: center; }
+
+/* staggered entrance: every [data-in] child rises in, in order */
+.step.active [data-in] { animation: rise .9s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 85ms + 120ms); }
+.step.active.back [data-in] { animation-name: rise-back; }
+@keyframes rise { from { opacity: 0; transform: translate3d(0, 26px, 0); filter: blur(8px); } }
+@keyframes rise-back { from { opacity: 0; transform: translate3d(-30px, 0, 0); filter: blur(8px); } }
+
+.eyebrow { font: 500 12px/1 var(--font-body); letter-spacing: .28em; text-transform: uppercase; color: var(--light); }
+h1, h2 { font-family: var(--font-display); font-weight: 300; letter-spacing: -.02em; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(40px, 7vw, 84px); line-height: 1.02; }
+h2 { font-size: clamp(30px, 4.6vw, 52px); line-height: 1.08; }
+.lede { color: var(--muted); max-width: 56ch; margin: 0; font-size: clamp(15px, 1.5vw, 18px); text-wrap: pretty; }
+.head { display: grid; gap: 14px; justify-items: center; }
+
+/* ---------- step 1: welcome ---------- */
+.hero-logo { width: clamp(200px, 30vw, 330px); position: relative; }
+.hero-logo svg { display: block; width: 100%; height: auto; overflow: visible; }
+.hero-logo .fill { animation: logo-fill 1.5s .55s var(--ease-out) both; }
+.hero-logo .trace { fill: none; stroke: var(--light); stroke-width: 2.5; stroke-linejoin: round; stroke-dasharray: 1; animation: logo-trace 1.6s var(--ease) both; }
+.hero-logo .shine { transform-box: fill-box; animation: logo-shine 4.5s 2.2s ease-in-out infinite; }
+.hero-logo::after { /* glow under the logo */
+  content: ""; position: absolute; inset: -40%; z-index: -1; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 45%, transparent), transparent);
+  animation: glow 5s ease-in-out infinite;
+}
+@keyframes logo-trace { from { stroke-dashoffset: 1; opacity: 1; } 70% { opacity: 1; } to { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes logo-fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes logo-shine { 0%, 60% { transform: translateX(-220%) skewX(-20deg); } 85%, 100% { transform: translateX(440%) skewX(-20deg); } }
+@keyframes glow { 50% { transform: scale(1.15); opacity: .75; } }
+h1 .word { display: inline-block; overflow: hidden; vertical-align: bottom; padding-bottom: .08em; }
+h1 .word b { display: inline-block; font-weight: inherit; animation: word-up 1.1s var(--ease-out) both; animation-delay: calc(var(--w) * 110ms + 700ms); }
+@keyframes word-up { from { transform: translate3d(0, 110%, 0) rotate(4deg); } }
+h1 em { font-style: normal; background: linear-gradient(90deg, var(--deep), var(--accent) 45%, var(--light)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* ---------- buttons ---------- */
+.btn {
+  position: relative; display: inline-flex; align-items: center; gap: 12px; overflow: hidden;
+  padding: 14px 26px; border-radius: 999px; font-weight: 500; letter-spacing: .01em;
+  transition: transform .35s var(--ease-out), box-shadow .35s, background .3s, border-color .3s;
+}
+.btn.primary { background: linear-gradient(90deg, var(--deep), var(--accent) 55%, var(--light)); color: var(--accent-ink); box-shadow: 0 10px 40px -12px var(--accent); }
+.btn.primary::before { /* sheen that crosses the button */
+  content: ""; position: absolute; inset: 0; width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .55), transparent);
+  transform: translateX(-160%) skewX(-20deg); animation: sheen 3.6s 1.5s ease-in-out infinite;
+}
+@keyframes sheen { 0%, 55% { transform: translateX(-160%) skewX(-20deg); } 100% { transform: translateX(420%) skewX(-20deg); } }
+.btn.primary:hover { transform: translateY(-2px) scale(1.03); box-shadow: 0 18px 50px -12px var(--accent); }
+.btn:active { transform: scale(.97); }
+.btn.ghost { border: 1px solid var(--line); color: var(--text); }
+.btn.ghost:hover { background: var(--surface-up); border-color: color-mix(in srgb, var(--light) 40%, transparent); }
+.btn .arrow { width: 18px; height: 18px; transition: transform .35s var(--ease-out); }
+.btn:hover .arrow { transform: translateX(5px); }
+.btn > * { position: relative; }
+
+.bottom { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 1100px; width: 100%; margin: 0 auto; min-height: 52px; }
+.bottom .count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.bottom[data-step="0"] { visibility: hidden; }
+#back[disabled] { opacity: 0; pointer-events: none; }
+
+/* ---------- step 2: look ---------- */
+.walls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; width: 100%; max-width: 780px; perspective: 900px; }
+.wall {
+  position: relative; display: grid; gap: 10px; text-align: left; border-radius: 16px; padding: 8px 8px 12px;
+  background: var(--surface); border: 1px solid var(--line);
+  transition: transform .5s var(--ease-out), border-color .3s, box-shadow .4s;
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+}
+.wall:hover { box-shadow: 0 30px 60px -30px #000; }
+.wall[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 24px 70px -30px var(--accent); }
+.wall .pic { aspect-ratio: 16 / 9; max-width: 100%; border-radius: 10px; overflow: hidden; position: relative; background: #070b11 center / cover no-repeat; transition: transform .6s var(--ease-out); }
+.wall:hover .pic { transform: scale(1.03); }
+.wall .name { padding: 0 6px; font-weight: 500; }
+.wall .sub { padding: 0 6px; color: var(--muted); font-size: 13px; margin-top: -8px; }
+.tick {
+  position: absolute; right: 16px; top: 16px; width: 26px; height: 26px; border-radius: 50%; background: var(--accent);
+  display: grid; place-items: center; transform: scale(0); transition: transform .45s var(--ease-out);
+}
+[aria-pressed="true"] > .tick { transform: scale(1); }
+.tick svg { width: 14px; height: 14px; stroke: var(--accent-ink); stroke-width: 3; fill: none; stroke-dasharray: 20; stroke-dashoffset: 20; transition: stroke-dashoffset .4s .15s ease; }
+[aria-pressed="true"] > .tick svg { stroke-dashoffset: 0; }
+.accents { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; align-items: center; }
+.accents .label { color: var(--muted); font-size: 14px; margin-right: 4px; }
+.swatch { position: relative; width: 38px; height: 38px; border-radius: 50%; background: var(--c); transition: transform .35s var(--ease-out); }
+.swatch::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--c); opacity: 0; transform: scale(.7); transition: .35s var(--ease-out); }
+.swatch:hover { transform: scale(1.12); }
+.swatch[aria-pressed="true"]::after { opacity: 1; transform: scale(1); }
+.swatch.pulse::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--c); animation: ripple .7s ease-out; }
+@keyframes ripple { to { transform: scale(3.2); opacity: 0; } }
+
+/* ---------- step 3: apps ---------- */
+.included { width: 100%; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+.included .track { display: flex; gap: 12px; width: max-content; animation: marquee 30s linear infinite; }
+.included:hover .track { animation-play-state: paused; }
+@keyframes marquee { to { transform: translateX(-50%); } }
+.chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); font-size: 13px; white-space: nowrap; }
+.chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px var(--ok); }
+.apps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; width: 100%; }
+.app-card {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: center; text-align: left;
+  padding: 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); overflow: hidden;
+  transition: transform .35s var(--ease-out), border-color .3s, background .3s;
+}
+.app-card::before { /* light that follows the pointer */
+  content: ""; position: absolute; width: 220px; height: 220px; left: var(--mx, -200px); top: var(--my, -200px); margin: -110px;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 30%, transparent), transparent); opacity: 0; transition: opacity .3s;
+}
+.app-card:hover::before { opacity: 1; }
+.app-card:hover { transform: translateY(-3px); background: var(--surface-up); }
+.app-card[aria-pressed="true"] { border-color: var(--accent); }
+.app-card > :not(.tick) { position: relative; }
+.mono { grid-row: span 2; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; position: relative; overflow: hidden; background: color-mix(in srgb, var(--accent) 16%, var(--surface-up)); color: var(--light); transition: background .3s, color .3s, transform .45s var(--ease-out); }
+.app-card[aria-pressed="true"] .mono { background: var(--accent); color: var(--accent-ink); transform: rotate(-6deg) scale(1.06); }
+.mono svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .45s var(--ease-out); }
+.app-card:hover .mono svg { transform: scale(1.12); }
+.mono img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; animation: icon-in .5s var(--ease-out) both; }
+.mono.real { background: none !important; transform: none !important; }
+.mono.real svg { visibility: hidden; }
+@keyframes icon-in { from { opacity: 0; transform: scale(.6); } }
+.app-card .name { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.app-card .sub { color: var(--muted); font-size: 13px; min-width: 0; }
+.app-card > .tick { right: 10px; top: 10px; width: 20px; height: 20px; }
+.app-card .tick svg { width: 11px; height: 11px; }
+.picked { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; min-height: 1.5em; }
+.picked b { color: var(--text); font-weight: 500; display: inline-block; }
+.picked b.bump { animation: bump .4s var(--ease-out); }
+@keyframes bump { 40% { transform: translateY(-5px) scale(1.25); color: var(--light); } }
+
+/* ---------- step 4: how it works ---------- */
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; width: 100%; }
+.card { display: grid; gap: 10px; align-content: start; text-align: left; padding: 18px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); transition: transform .4s var(--ease-out), border-color .3s; }
+.card:hover { transform: translateY(-4px); border-color: color-mix(in srgb, var(--light) 35%, transparent); }
+.card h3 { margin: 0; font: 500 17px/1.3 var(--font-body); }
+.card p { margin: 0; color: var(--muted); font-size: 14px; }
+.scene { height: 120px; border-radius: 10px; background: #070b11; border: 1px solid var(--line); position: relative; overflow: hidden; }
+/* scene 1: a Windows window that turns into a running game */
+.s-win .frame { position: absolute; inset: 22px 34px; border-radius: 8px; border: 1.5px solid var(--muted); animation: win-frame 5s var(--ease) infinite; }
+.s-win .frame::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 14px; border-bottom: 1.5px solid var(--muted); opacity: .8; }
+.s-win .play { position: absolute; left: 50%; top: 54%; margin: -13px 0 0 -9px; border-left: 22px solid var(--light); border-top: 13px solid transparent; border-bottom: 13px solid transparent; animation: win-play 5s var(--ease) infinite; }
+@keyframes win-frame { 0%, 30% { border-color: var(--muted); box-shadow: none; } 50%, 90% { border-color: var(--accent); box-shadow: 0 0 30px -4px var(--accent); } }
+@keyframes win-play { 0%, 30% { opacity: 0; transform: scale(.4); } 50%, 90% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
+/* scene 2: double-click a file, a window opens */
+.s-exe .file { position: absolute; left: 30%; top: 50%; width: 34px; height: 44px; margin: -22px 0 0 -17px; border-radius: 5px; border: 1.5px solid var(--muted); display: grid; place-items: end center; font: 500 9px/1.8 var(--font-body); color: var(--muted); }
+.s-exe .ring { position: absolute; left: 30%; top: 50%; width: 20px; height: 20px; margin: -10px; border-radius: 50%; border: 2px solid var(--light); opacity: 0; animation: click 4.5s ease-out infinite; }
+.s-exe .ring + .ring { animation-delay: .28s; }
+.s-exe .pop { position: absolute; right: 12%; top: 50%; width: 38%; height: 62%; margin-top: -31%; margin-top: calc(-.31 * 120px); border-radius: 7px; border: 1.5px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); transform-origin: 0 50%; animation: pop 4.5s var(--ease-out) infinite; }
+@keyframes click { 0%, 8% { opacity: 0; transform: scale(.4); } 12% { opacity: 1; } 26%, 100% { opacity: 0; transform: scale(2.6); } }
+@keyframes pop { 0%, 30% { opacity: 0; transform: scale(.2); } 45%, 88% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
+/* scene 3: an update ring that fills, then a tick */
+.s-upd svg { position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; margin: -38px; }
+.s-upd .bg { fill: none; stroke: var(--line); stroke-width: 4; }
+.s-upd .fg { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 1; transform: rotate(-90deg); transform-origin: 50% 50%; animation: ring 5s var(--ease) infinite; }
+.s-upd .ok { fill: none; stroke: var(--ok); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: ring-ok 5s ease infinite; }
+@keyframes ring { 0% { stroke-dashoffset: 1; } 60%, 100% { stroke-dashoffset: 0; } }
+@keyframes ring-ok { 0%, 60% { stroke-dashoffset: 1; } 75%, 95% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+
+/* ---------- step 5: finish ---------- */
+.done-mark { width: 96px; height: 96px; position: relative; }
+.done-mark svg { width: 100%; height: 100%; }
+.done-mark circle { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: 1; }
+.done-mark path { fill: none; stroke: var(--light); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+.step.active .done-mark circle { animation: draw 1s .2s var(--ease-out) both; }
+.step.active .done-mark path { animation: draw .6s .9s var(--ease-out) both; }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+.queue { display: grid; gap: 8px; width: 100%; max-width: 520px; text-align: left; }
+.queue li { list-style: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-size: 14px; }
+.queue ul { display: contents; }
+.queue .state { color: var(--muted); font-size: 13px; }
+.queue .bar { grid-column: 1 / -1; height: 3px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.queue .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--deep), var(--light)); transition: width .6s ease; }
+.queue li.installing .bar i { width: 60%; animation: indet 1.4s ease-in-out infinite; }
+.queue li.done .bar i { width: 100%; }
+.queue li.done .state { color: var(--ok); }
+.queue li.failed .state { color: var(--bad); }
+.queue li.failed .bar i { width: 100%; background: var(--bad); }
+@keyframes indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(180%); } }
+.row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+.note { color: var(--muted); font-size: 13px; margin: 0; }
+
+@media (max-width: 860px) {
+  .apps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .walls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cards { grid-template-columns: 1fr; }
+  .scene { height: 96px; }
+  .s-exe .pop { margin-top: calc(-.31 * 96px); }
+}
+@media (max-width: 520px) {
+  .walls { gap: 10px; }
+  .wall .sub { display: none; }
+  .brand, .preview-note { display: none; }
+  .inner { gap: 20px; }
+  .btn { padding: 12px 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
+  .included .track { animation: none; }
+}
+
+/* ---------- installer additions ---------- */
+.link { color: var(--muted); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; padding: 6px; transition: color .2s; }
+.link:hover { color: var(--text); }
+.panel { width: 100%; max-width: 640px; display: grid; gap: 14px; text-align: left; }
+.disks { display: grid; gap: 12px; width: 100%; max-width: 720px; }
+.disk {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; text-align: left;
+  padding: 16px 18px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line);
+  transition: transform .35s var(--ease-out), border-color .3s, background .3s, box-shadow .4s;
+}
+.disk:hover:not(:disabled) { transform: translateY(-2px); background: var(--surface-up); }
+.disk[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 24px 70px -34px var(--accent); }
+.disk:disabled { opacity: .5; cursor: not-allowed; }
+.disk .glyph { grid-row: span 2; width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 16%, var(--surface-up)); color: var(--light); transition: background .3s, color .3s; }
+.disk[aria-pressed="true"] .glyph { background: var(--accent); color: var(--accent-ink); }
+.disk .glyph svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.disk .name { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.disk .sub { grid-column: 2; color: var(--muted); font-size: 13px; min-width: 0; }
+.disk .size { grid-row: span 2; font: 300 24px/1 var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.warn { display: flex; gap: 10px; align-items: flex-start; color: #ffd28a; font-size: 14px; max-width: 60ch; text-align: left; margin: 0; }
+.warn svg { width: 18px; height: 18px; flex: none; margin-top: 2px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.field { display: grid; gap: 6px; }
+.field label, .field .label { font-size: 13px; color: var(--muted); }
+.field input, .field select {
+  width: 100%; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  transition: border-color .25s, box-shadow .25s, background .25s;
+}
+.field input:focus, .field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 28%, transparent); background: var(--surface-up); }
+.field input.bad { border-color: var(--bad); }
+.field .hint { font-size: 12px; color: var(--muted); min-height: 1.4em; }
+.field .hint.bad { color: var(--bad); }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.zones { display: grid; gap: 6px; max-height: 190px; overflow-y: auto; padding-right: 4px; }
+.zone { text-align: left; padding: 9px 12px; border-radius: 10px; border: 1px solid transparent; color: var(--muted); font-size: 14px; transition: background .2s, color .2s, border-color .2s; }
+.zone:hover { background: var(--surface-up); color: var(--text); }
+.zone[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.summary { width: 100%; max-width: 560px; display: grid; gap: 0; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; text-align: left; }
+.summary div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; padding: 12px 18px; border-top: 1px solid var(--line); font-size: 15px; }
+.summary div:first-child { border-top: 0; }
+.summary dt { color: var(--muted); }
+.summary dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.agree { display: flex; gap: 12px; align-items: flex-start; max-width: 560px; text-align: left; font-size: 15px; cursor: pointer; }
+.agree input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--accent); flex: none; }
+.btn.danger { background: linear-gradient(90deg, #c2410c, #f97316); color: #1a0a02; box-shadow: 0 10px 40px -12px #f97316; }
+.btn[disabled] { opacity: .4; pointer-events: none; }
+.problem { color: var(--bad); font-size: 14px; min-height: 1.5em; margin: 0; }
+.orbit { width: 120px; height: 120px; position: relative; }
+.orbit svg { width: 100%; height: 100%; }
+.orbit circle { fill: none; stroke-width: 3; }
+.orbit .track { stroke: var(--line); }
+.orbit .run { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 60 240; transform-origin: 50% 50%; animation: orbit 1.6s linear infinite; }
+.orbit .mark-in { position: absolute; inset: 30%; }
+@keyframes orbit { to { transform: rotate(360deg); } }
+@media (max-width: 520px) { .two { grid-template-columns: 1fr; } .disk .size { font-size: 18px; } }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="nk" x1="10" x2="496" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0778c0"/><stop offset=".5" stop-color="#029fdb"/><stop offset="1" stop-color="#68c8f0"/>
+    </linearGradient>
+    <symbol id="mark" viewBox="{{LOGO_VIEWBOX}}"><path fill="url(#nk)" d="{{LOGO_MARK}}"/></symbol>
+    <symbol id="logo" viewBox="{{LOGO_VIEWBOX}}"><path fill="url(#nk)" d="{{LOGO_FULL}}"/></symbol>
+    <!-- plain pictograms for the extra apps; the OS swaps in each app's own icon when it is online -->
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5h16v10.5H11l-4.5 3.5V16H4z"/><path d="M8.5 10.8h.01M12 10.8h.01M15.5 10.8h.01"/></symbol>
+    <symbol id="i-record" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3"/><circle cx="9.5" cy="12" r="2.2"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10.2 8.6v6.8l5.6-3.4z"/></symbol>
+    <symbol id="i-gamepad" viewBox="0 0 24 24"><path d="M7 8h10a4.5 4.5 0 0 1 4.4 5.4l-.6 3a2.6 2.6 0 0 1-4.6 1.1L14.8 16H9.2l-1.4 1.5a2.6 2.6 0 0 1-4.6-1.1l-.6-3A4.5 4.5 0 0 1 7 8z"/><path d="M7.5 10.8v3M6 12.3h3M15.5 11.2h.01M17.5 13.4h.01"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.9 5.2 3.9 8.5s-1.3 6.1-3.9 8.5c-2.6-2.4-3.9-5.2-3.9-8.5S9.4 5.9 12 3.500z"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6.5 3.500h7.500l4 4V20.500h-11.500z"/><path d="M14 3.500v4h4M9.5 12h5.500M9.5 15.500h5.5"/></symbol>
+    <symbol id="i-brush" viewBox="0 0 24 24"><path d="M19.5 4.500c-4 2-8 6-9.5 9.500l2 2c3.5-1.5 7.5-5.5 9.5-9.500z"/><path d="M9 14.500c-2.5 0-3.5 1.8-3.5 3.2 0 1-.8 1.5-1.5 1.8 2.8 .8 6.5 .2 6.5-3z"/></symbol>
+    <symbol id="check" viewBox="0 0 16 16"><path d="M3 8.5l3.2 3.2L13 4.8"/></symbol>
+    <symbol id="arrow" viewBox="0 0 18 18"><path d="M3 9h11M10 4.5L14.5 9 10 13.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<div class="sky" aria-hidden="true">
+  <div class="beam" id="beam"><i></i><i></i></div>
+  <canvas id="motes"></canvas>
+  <div class="grain"></div>
+  <div class="vignette"></div>
+</div>
+
+
+<div class="app">
+  <header class="top">
+    <svg class="mark" aria-hidden="true"><use href="#mark"/></svg>
+    <span class="brand">Reimei</span>
+    <div class="progress" id="progress" role="progressbar" aria-label="Installer progress" aria-valuemin="1" aria-valuemax="4" aria-valuenow="1">
+      <span></span><span></span><span></span><span></span>
+    </div>
+    <span class="preview-note" id="preview-note" hidden>Preview. Nothing on this device is changed.</span>
+  </header>
+
+  <main class="stage" id="stage">
+
+    <section class="step active" data-beam="0,6vh,-24deg,.95" aria-labelledby="t0">
+      <div class="inner">
+        <div class="hero-logo">
+          <svg viewBox="{{LOGO_VIEWBOX}}" role="img" aria-label="Reimei logo: the kanji for daybreak under a rising halo">
+            <defs><clipPath id="logo-clip"><path d="{{LOGO_FULL}}"/></clipPath></defs>
+            <g class="fill"><path fill="url(#nk)" d="{{LOGO_FULL}}"/></g>
+            <g clip-path="url(#logo-clip)"><rect class="shine" x="10" y="84" width="150" height="296" fill="rgba(255,255,255,.4)"/></g>
+            <path class="trace" pathLength="1" d="{{LOGO_FULL}}"/>
+          </svg>
+        </div>
+        <div class="head">
+          <span class="eyebrow" data-in style="--i:6"><span lang="ja">黎明</span> · Daybreak</span>
+          <h1 id="t0"><span class="word"><b style="--w:0">Install</b></span> <span class="word"><b style="--w:1"><em>Reimei</em></b></span></h1>
+          <p class="lede" data-in style="--i:9">Choose a drive, confirm, and it installs in about fifteen minutes. You create your account when the PC first starts. Nothing is changed on any drive until you confirm.</p>
+        </div>
+        <button class="btn primary" id="begin" type="button" data-in style="--i:11"><span>Begin</span><svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></button>
+        <button class="link" id="standard" type="button" data-in style="--i:12">Use the standard installer instead</button>
+      </div>
+    </section>
+
+    <section class="step" data-beam="-10vw,-14vh,-18deg,.75" aria-labelledby="t1">
+      <div class="inner">
+        <div class="head">
+          <span class="eyebrow" data-in style="--i:0">Step 1 of 2 · Drive</span>
+          <h2 id="t1" data-in style="--i:1">Where should Reimei go?</h2>
+          <p class="lede" data-in style="--i:2">Reimei takes the whole drive you pick. The installer drive you started from is not listed.</p>
+        </div>
+        <div class="disks" id="disks" data-in style="--i:3" role="group" aria-label="Drives"></div>
+        <p class="warn" data-in style="--i:4"><svg aria-hidden="true" viewBox="0 0 18 18"><path d="M9 2.5l7 12.5H2zM9 7.5v3.500M9 13.200h.01"/></svg><span>Everything on the chosen drive will be erased, including Windows and any files. To keep another system alongside Reimei, use the standard installer.</span></p>
+      </div>
+    </section>
+
+    <section class="step" data-beam="4vw,-6vh,-20deg,.8" aria-labelledby="t4">
+      <div class="inner">
+        <div class="head">
+          <span class="eyebrow" data-in style="--i:0">Step 2 of 2 · Confirm</span>
+          <h2 id="t4" data-in style="--i:1">Ready to install</h2>
+          <p class="lede" data-in style="--i:2">This is the last point where you can go back. Nothing has been changed yet.</p>
+        </div>
+        <dl class="summary" id="summary" data-in style="--i:3"></dl>
+        <label class="agree" data-in style="--i:4"><input type="checkbox" id="agree"><span id="agree-text">Erase everything on the chosen drive and install Reimei.</span></label>
+        <button class="btn danger" id="install" type="button" data-in style="--i:5" disabled><span>Erase drive and install</span><svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></button>
+        <p class="problem" id="problem" data-in style="--i:6" role="alert"></p>
+      </div>
+    </section>
+
+    <section class="step" data-beam="0,0,-24deg,1" aria-labelledby="t5">
+      <div class="inner">
+        <div class="orbit" aria-hidden="true">
+          <svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="46"/><circle class="run" cx="50" cy="50" r="46"/></svg>
+          <svg class="mark-in" viewBox="{{LOGO_VIEWBOX}}"><use href="#mark"/></svg>
+        </div>
+        <div class="head">
+          <span class="eyebrow" data-in style="--i:2">Installing</span>
+          <h2 id="t5" data-in style="--i:3">Starting the installation</h2>
+          <p class="lede" data-in style="--i:4" id="handover">The screen goes dark for a few seconds, then shows the installation's progress. It takes about fifteen minutes and the PC restarts by itself when it is done. Unplug the installer drive when it restarts. Reimei then asks you to create your account.</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="bottom" id="bottom" data-step="0">
+    <button class="btn ghost" id="back" type="button">Back</button>
+    <span class="count" id="count"></span>
+    <button class="btn primary" id="next" type="button"><span id="next-label">Continue</span><svg class="arrow" aria-hidden="true"><use href="#arrow"/></svg></button>
+  </footer>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---- talking to the installer ------------------------------------------------------------
+  // On the installer USB this page runs inside app.py, which listens on the "reimei" message
+  // handler, lists the real drives and writes the answers down for the installer. Anywhere
+  // else there is no handler: the page shows example drives and changes nothing.
+  const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.reimei;
+  const live = Boolean(handler);
+  const send = (action, data = {}) => {
+    if (live) handler.postMessage(JSON.stringify({ action, ...data }));
+    else preview(action, data);
+  };
+  window.ReimeiInstaller = { receive };
+  $("#preview-note").hidden = live;
+
+  const answers = { disk: null };
+  let disks = [], step = 0, busy = false;
+  const steps = $$(".step"), bars = $$("#progress span"), beam = $("#beam");
+  const LAST = steps.length - 1, CONFIRM = LAST - 1;
+
+  // ---- steps ------------------------------------------------------------------------------
+  function go(to) {
+    to = Math.max(0, Math.min(LAST, to));
+    if (to === step) return;
+    const dir = to > step ? 1 : -1, out = steps[step], into = steps[to];
+    steps.forEach(s => s.classList.remove("leaving"));
+    out.style.setProperty("--dir", dir);
+    out.classList.remove("active", "back");
+    out.classList.add("leaving");
+    setTimeout(() => out.classList.remove("leaving"), 460);
+    into.classList.toggle("back", dir < 0);
+    into.classList.add("active");
+    into.scrollTop = 0;
+    step = to;
+    if (to === CONFIRM) renderSummary();
+    paint();
+    const focusTarget = into.querySelector("input:not([type=checkbox]), h1, h2");
+    if (focusTarget) { if (/^H/.test(focusTarget.tagName)) focusTarget.setAttribute("tabindex", "-1"); focusTarget.focus({ preventScroll: true }); }
+  }
+  function paint() {
+    bars.forEach((b, i) => b.classList.toggle("done", i <= step));
+    $("#progress").setAttribute("aria-valuenow", step + 1);
+    const [bx, by, br, bo] = steps[step].dataset.beam.split(",");
+    beam.style.setProperty("--bx", bx); beam.style.setProperty("--by", by);
+    beam.style.setProperty("--br", br); beam.style.setProperty("--bo", bo);
+    $("#bottom").dataset.step = step === 0 || step >= CONFIRM ? "0" : step;   // own buttons on the first, confirm and last screens
+    $("#count").textContent = step > 0 && step < CONFIRM ? `${step} / 2` : "";
+    $("#next").disabled = !valid(step);
+    if (step === CONFIRM) { $("#bottom").dataset.step = "back-only"; }
+    $("#next").hidden = step === CONFIRM;
+    $("#back").disabled = false;
+  }
+  function valid(at) {
+    if (at === 1) return Boolean(answers.disk);
+    return true;
+  }
+  $("#begin").addEventListener("click", () => go(1));
+  $("#next").addEventListener("click", () => { if (valid(step)) go(step + 1); });
+  $("#back").addEventListener("click", () => go(step - 1));
+  $("#standard").addEventListener("click", () => send("standard"));
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Enter" || e.target.closest("button, select")) return;
+    if (step > 0 && step < CONFIRM) { e.preventDefault(); $("#next").click(); }
+  });
+
+  // ---- step 1: drives ---------------------------------------------------------------------
+  const GB = 1000 ** 3;
+  const sizeText = bytes => bytes >= 1000 * GB ? (bytes / (1000 * GB)).toFixed(bytes % (1000 * GB) ? 1 : 0) + " TB" : Math.round(bytes / GB) + " GB";
+  function renderDisks() {
+    const box = $("#disks");
+    box.textContent = "";
+    if (!disks.length) {
+      const p = document.createElement("p"); p.className = "lede";
+      p.textContent = "No drive was found to install on. Check that the PC's drive is connected, or use the standard installer from the first screen.";
+      box.append(p); return;
+    }
+    for (const d of disks) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "disk"; b.dataset.name = d.name; b.disabled = d.too_small;
+      b.setAttribute("aria-pressed", String(answers.disk === d.name));
+      b.innerHTML = '<span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 14.500h17M7 17h.01M10 17h.01"/></svg></span><span class="name"></span><span class="size"></span><span class="sub"></span>';
+      b.querySelector(".name").textContent = d.model;
+      b.querySelector(".size").textContent = sizeText(d.size);
+      const has = d.contents && d.contents.length ? "Has now: " + d.contents.join(", ") : "Looks empty";
+      b.querySelector(".sub").textContent = d.too_small ? `${d.connection} · Too small, Reimei needs at least 50 GB`
+        : `${d.connection}${d.removable ? " · external" : ""} · ${has}`;
+      box.append(b);
+    }
+  }
+  $("#disks").addEventListener("click", e => {
+    const b = e.target.closest(".disk"); if (!b || b.disabled) return;
+    answers.disk = b.dataset.name;
+    $$(".disk").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    paint();
+  });
+
+  // ---- step 4: confirm --------------------------------------------------------------------
+  function renderSummary() {
+    const d = disks.find(x => x.name === answers.disk) || {};
+    const rows = [
+      ["Drive", `${d.model || ""} · ${d.size ? sizeText(d.size) : ""} · ${d.connection || ""}`],
+      ["Erased", d.contents && d.contents.length ? d.contents.join(", ") + ", and everything else on that drive" : "Everything on that drive"],
+      ["Your account", "You create it, and pick your language, keyboard and time zone, when the PC first starts"],
+    ];
+    const dl = $("#summary"); dl.textContent = "";
+    for (const [k, v] of rows) { const row = document.createElement("div"), dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = k; dd.textContent = v; row.append(dt, dd); dl.append(row); }
+    $("#agree-text").textContent = `Erase everything on ${d.model || "the chosen drive"} (${d.size ? sizeText(d.size) : ""}) and install Reimei.`;
+    $("#agree").checked = false; $("#install").disabled = true; $("#problem").textContent = "";
+  }
+  $("#agree").addEventListener("change", e => { $("#install").disabled = !e.target.checked || busy; });
+  $("#install").addEventListener("click", () => {
+    if (busy || !$("#agree").checked) return;
+    busy = true; $("#install").disabled = true; $("#problem").textContent = "";
+    send("install", { answers: { ...answers } });
+  });
+
+  // ---- messages from the installer ------------------------------------------------------------
+  function receive(msg) {
+    if (!msg) return;
+    if (msg.type === "state") {
+      disks = msg.disks || [];
+      renderDisks(); paint();
+    } else if (msg.type === "result") {
+      busy = false;
+      if (msg.ok) { go(LAST); setTimeout(() => send("start"), reduced ? 1500 : 4500); }
+      else { $("#problem").textContent = msg.error || "Something went wrong. Go back and check the answers."; $("#install").disabled = !$("#agree").checked; }
+    }
+  }
+
+  // ---- preview only: example drives, nothing is changed ---------------------------------------
+  function preview(action) {
+    if (action === "ready") {
+      receive({ type: "state",
+        disks: [
+          { name: "nvme0n1", size: 1000204886016, model: "Example NVMe SSD", connection: "NVMe", removable: false, contents: ["Windows"], too_small: false },
+          { name: "sda", size: 256060514304, model: "Example SATA SSD", connection: "SATA", removable: false, contents: [], too_small: false },
+          { name: "sdc", size: 31914983424, model: "Example USB stick", connection: "USB", removable: true, contents: [], too_small: true },
+        ],
+      });
+    } else if (action === "install") {
+      setTimeout(() => receive({ type: "result", ok: true }), 700);
+    } else if (action === "start") {
+      $("#handover").textContent = "This is a preview, so nothing is installed. On the installer drive, the installation starts here.";
+    } else if (action === "standard") {
+      $("#standard").textContent = "In this preview there is no standard installer to open.";
+    }
+  }
+
+  paint();
+  send("ready");
+})();
+</script>

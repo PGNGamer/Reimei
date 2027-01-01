@@ -66,6 +66,10 @@ python3 tools/make-setup-page.py  # the setup page (needs fonttools, brotli, Int
 
 The desktop settings apply to new user accounts. Someone who already has an account on the PC keeps their own wallpaper and colours and can pick the Reimei ones in System Settings. The panel layout, taskbar pins and window style are still Bazzite's. Bazzite's own welcome app (Bazzite Portal) no longer opens by itself but is still in the app menu.
 
+## First start
+
+Reimei starts the way Windows does. The installer only asks which drive to use. The first time the installed PC boots, before any login, a setup wizard asks for language, keyboard, time zone and network and creates the first account. That wizard is KDE's Plasma Setup, the one Fedora's KDE edition uses; Bazzite removes it and Reimei puts it back. It runs once. After signing in, Reimei Setup (below) opens for wallpaper, colours and extra apps.
+
 ## Reimei Setup
 
 The first time a user signs in, a full-window setup page opens instead of Bazzite's welcome app. It has five animated steps: welcome, a choice of six wallpapers and five accent colours, extra apps (Discord, OBS Studio, Spotify, VLC, RetroArch, Google Chrome, LibreOffice, GIMP), a short "how it works here", and a finish screen that shows the extras installing. Choices apply straight away. It can be reopened from the app menu as **Reimei Setup**, and closing it counts as done.
@@ -110,7 +114,7 @@ GitHub does the building. The repository is `PGNGamer/reimei`.
 
 - **Build container image** runs after every change pushed to `main`, and once a day. It takes about a quarter of an hour. When all three jobs are green, the images are published.
 - The three images must be public, because PCs download them without a login. Check once at `github.com/PGNGamer?tab=packages`: if a package says Private, open it, go to Package settings and change its visibility to Public.
-- **Build installer ISO** is started by hand: on the Actions tab choose it, press **Run workflow**, and pick `amd-intel`, `nvidia` or `nvidia-legacy`. It takes about twenty minutes. Download the ISO from the **Artifacts** section at the bottom of that run's page (you need to be signed in to GitHub). It is the Fedora installer with the Reimei image packed inside, made with [build-container-installer](https://github.com/JasonN3/build-container-installer), and it carries the Reimei name in the boot menu and the Reimei name, logo and dark sidebar inside the installer. Those come from the `installer/` folder: the pictures (made by `tools/make-branding.py`), `reimei.css`, and the template that puts them in place.
+- **Build installer ISO** is started by hand: on the Actions tab choose it, press **Run workflow**, and pick `amd-intel`, `nvidia` or `nvidia-legacy`. It takes about twenty minutes. Download the ISO from the **Artifacts** section at the bottom of that run's page (you need to be signed in to GitHub). The ISO starts with Reimei's own installer screens (`installer/ui/`): a welcome, a list of drives to choose from, and a confirmation before anything is erased. They write the choice into an answer file and hand over to Fedora's installer (Anaconda), which does the partitioning and installing and shows the progress, with the Reimei name, logo and dark sidebar. If the Reimei screens fail to start, or "Use the standard installer" is chosen, Anaconda asks its own questions. The ISO is made with [build-container-installer](https://github.com/JasonN3/build-container-installer); `installer/lorax_templates/reimei.tmpl.in` is what puts all of this into it.
 
 ## Installing it
 

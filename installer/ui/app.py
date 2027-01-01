@@ -1,0 +1,227 @@
+#!/usr/bin/python3
+"""The Reimei installer's own screens.
+
+Runs on the installer USB, before Fedora's installer (Anaconda) starts. It shows
+installer/ui/index.html full screen, asks which drive to use, and writes that
+answer to /run/install/ks.cfg. (The account, language, keyboard and time zone are
+asked later, by the first-start setup on the installed PC.) Anaconda reads that file when it starts and carries out the
+installation without asking anything more. This program never touches a drive
+itself: partitioning and installing are done by Anaconda.
+
+If it exits without writing the file (the person chose the standard installer, or
+something here failed), Anaconda simply starts as usual and asks its own questions.
+
+    app.py             show the screens
+    app.py --selftest  print the drives it would offer and a sample answer file, then exit
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+PAGE = Path(__file__).resolve().parent / "index.html"
+KICKSTART = Path(os.environ.get("REIMEI_KICKSTART", "/run/install/ks.cfg"))
+READY_FILE = Path(os.environ.get("REIMEI_READY_FILE", "/run/reimei-installer/ready"))
+DEFAULTS_KS = "/usr/share/anaconda/interactive-defaults.ks"
+MIN_DISK_BYTES = 50 * 1000 ** 3
+
+def run(command):
+    try:
+        return subprocess.run(command, capture_output=True, text=True, check=False).stdout
+    except OSError:
+        return ""
+
+
+def installer_disk():
+    """Name of the drive the installer itself is running from, so it is never offered."""
+    source = run(["findmnt", "-no", "SOURCE", "/run/install/repo"]).strip()
+    if not source:
+        return None
+    parent = run(["lsblk", "-no", "PKNAME", source]).strip().splitlines()
+    return (parent[0] if parent and parent[0] else os.path.basename(source)) or None
+
+
+def describe_contents(disk):
+    """A short plain description of what is on a drive now, to help pick the right one."""
+    found = []
+    for part in disk.get("children") or []:
+        fstype, label = (part.get("fstype") or ""), (part.get("label") or "")
+        if fstype == "ntfs":
+            found.append("Windows" + (f" ({label})" if label else ""))
+        elif fstype in ("ext4", "btrfs", "xfs"):
+            found.append("Linux" + (f" ({label})" if label else ""))
+        elif fstype == "vfat" and label:
+            found.append(label)
+        elif fstype == "crypto_LUKS":
+            found.append("Encrypted data")
+        elif fstype in ("exfat", "apfs", "hfsplus"):
+            found.append(label or fstype)
+    seen = []
+    for item in found:
+        if item not in seen:
+            seen.append(item)
+    return seen[:4]
+
+
+def list_disks(lsblk_json=None, skip=None):
+    """Drives Reimei could be installed on."""
+    if lsblk_json is None:
+        lsblk_json = run(["lsblk", "-J", "-b", "-o", "NAME,SIZE,MODEL,VENDOR,TYPE,TRAN,RM,RO,FSTYPE,LABEL"])
+        skip = installer_disk()
+    try:
+        devices = json.loads(lsblk_json).get("blockdevices", [])
+    except ValueError:
+        return []
+    disks = []
+    for device in devices:
+        name = device.get("name") or ""
+        if device.get("type") != "disk" or name == skip or name.startswith(("zram", "loop", "sr", "ram")):
+            continue
+        if device.get("ro") in (True, 1, "1"):
+            continue
+        size = int(device.get("size") or 0)
+        if size <= 0:
+            continue
+        model = " ".join(((device.get("vendor") or "").strip() + " " + (device.get("model") or "").strip()).split())
+        transport = (device.get("tran") or "").lower()
+        disks.append({
+            "name": name,
+            "size": size,
+            "model": model or "Drive",
+            "connection": {"nvme": "NVMe", "sata": "SATA", "ata": "SATA", "usb": "USB", "mmc": "eMMC"}.get(transport, "Internal"),
+            "removable": device.get("rm") in (True, 1, "1") or transport == "usb",
+            "contents": describe_contents(device),
+            "too_small": size < MIN_DISK_BYTES,
+        })
+    return disks
+
+
+def check_answers(answers, disks):
+    """Return (chosen drive name, None) or (None, message for the person)."""
+    if not isinstance(answers, dict):
+        return None, "The answers did not arrive. Please try again."
+    disk = next((d for d in disks if d["name"] == answers.get("disk")), None)
+    if disk is None:
+        return None, "Choose the drive to install on."
+    if disk["too_small"]:
+        return None, "That drive is too small. Reimei needs at least 50 GB."
+    return disk["name"], None
+
+
+def kickstart_text(disk):
+    """The answer file for Anaconda. Anaconda does the erasing, partitioning and installing."""
+    return "\n".join([
+        "# Written by the Reimei installer from the answers given on its screens.",
+        "graphical",
+        "",
+        "# Starting values only: the person picks their own language, keyboard and time",
+        "# zone, and creates their account, in the first-start setup after installing.",
+        "lang en_US.UTF-8",
+        "keyboard --xlayouts='us'",
+        "timezone Etc/UTC --utc",
+        "rootpw --lock",
+        "",
+        "# Use only the chosen drive, erase it, and let the installer lay it out",
+        f"ignoredisk --only-use={disk}",
+        "zerombr",
+        f"clearpart --all --initlabel --drives={disk}",
+        "autopart",
+        "",
+        "# What to install and the steps that run afterwards (the same ones the standard installer uses)",
+        f"%include {DEFAULTS_KS}",
+        "",
+        "reboot",
+        "",
+    ])
+
+
+class Installer:
+    """Everything the page may ask for. `emit` sends a message back to the page."""
+
+    def __init__(self, emit, finish, disks=None):
+        self.emit, self.finish = emit, finish
+        self.disks = list_disks() if disks is None else disks
+
+    def handle(self, text):
+        try:
+            message = json.loads(text)
+            action = message.get("action")
+        except (ValueError, AttributeError):
+            return
+        if action == "ready":
+            READY_FILE.parent.mkdir(parents=True, exist_ok=True)
+            READY_FILE.write_text("ready\n")
+            self.emit({"type": "state", "disks": self.disks})
+        elif action == "install":
+            disk, problem = check_answers(message.get("answers"), self.disks)
+            if problem:
+                self.emit({"type": "result", "ok": False, "error": problem})
+                return
+            KICKSTART.parent.mkdir(parents=True, exist_ok=True)
+            KICKSTART.write_text(kickstart_text(disk))
+            KICKSTART.chmod(0o600)
+            self.emit({"type": "result", "ok": True})
+        elif action == "start":      # the page has shown its last screen; hand over to Anaconda
+            self.finish()
+        elif action == "standard":   # the person asked for the standard installer
+            if KICKSTART.exists():
+                KICKSTART.rename(KICKSTART.with_name("ks.cfg.unused"))
+            self.finish()
+
+
+def selftest():
+    disks = list_disks()
+    print(json.dumps(disks, indent=1))
+    print(kickstart_text(disks[0]["name"] if disks else "sda"))
+    return 0
+
+
+def main(argv):
+    if "--selftest" in argv:
+        return selftest()
+
+    # Software rendering and no sandbox: this runs as root on a minimal system
+    # with whatever graphics driver the installer happened to load.
+    os.environ.setdefault("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1")
+    os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+    os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
+
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    gi.require_version("WebKit", "6.0")
+    from gi.repository import Gdk, GLib, Gtk, WebKit
+
+    loop = GLib.MainLoop()
+    state = {}
+
+    def emit(message):
+        script = "window.ReimeiInstaller && window.ReimeiInstaller.receive(%s);" % json.dumps(message)
+        GLib.idle_add(lambda: state["view"].evaluate_javascript(script, -1, None, None, None, None) and False)
+
+    installer = Installer(emit, lambda: GLib.idle_add(loop.quit))
+
+    manager = WebKit.UserContentManager()
+    manager.connect("script-message-received::reimei", lambda _m, value: installer.handle(value.to_string()))
+    manager.register_script_message_handler("reimei", None)
+    view = WebKit.WebView(user_content_manager=manager)
+    background = Gdk.RGBA()
+    background.parse("#05080d")
+    view.set_background_color(background)
+    view.connect("context-menu", lambda *_args: True)
+    view.load_uri("file://" + str(PAGE))
+    state["view"] = view
+
+    window = Gtk.Window(title="Install Reimei")
+    window.set_child(view)
+    window.connect("close-request", lambda *_args: loop.quit() or False)
+    window.fullscreen()
+    window.present()
+    loop.run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

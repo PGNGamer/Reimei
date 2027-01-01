@@ -1,0 +1,86 @@
+#!/bin/bash
+# Started in place of "anaconda" in the installer's main window (see reimei.tmpl.in).
+#
+# Shows the Reimei installer screens first. They write the person's answers to
+# /run/install/ks.cfg, and Anaconda, started at the end of this script, reads that
+# file and installs without asking again.
+#
+# Whatever goes wrong here, the last line still starts Anaconda, so the worst case
+# is the standard installer asking its own questions.
+#
+# To skip these screens, add  reimei.standard  to the boot line.
+
+LOG=/tmp/reimei-installer.log
+READY=/run/reimei-installer/ready
+HERE=/usr/libexec/reimei-installer
+# The display gets its own name so it never mixes with the one Anaconda starts later
+DISPLAY_NAME=wl-reimei-0
+DISPLAY_SOCKET=/run/user/0/wl-reimei-0
+export XDG_RUNTIME_DIR=/run/user/0
+
+log() { echo "$(date +%T) $*" >>"${LOG}"; }
+
+show_screens() {
+    if grep -qwE 'reimei\.standard|inst\.ks=[^ ]+|inst\.text|inst\.cmdline|inst\.rescue' /proc/cmdline; then
+        log "boot options ask for the standard installer"
+        return 0
+    fi
+    if [[ -e /run/install/ks.cfg ]]; then
+        log "an answer file is already there; leaving it alone"
+        return 0
+    fi
+
+    mkdir -p /run/reimei-installer
+    [[ -e "${READY}" ]] && mv -f "${READY}" "${READY}.old"
+
+    # The same way Anaconda starts its own display
+    /usr/libexec/anaconda/run-in-new-session --user root --service anaconda \
+        --session-type wayland --session-class user --vt 6 \
+        gnome-kiosk --wayland --wayland-display "${DISPLAY_NAME}" >>"${LOG}" 2>&1 &
+    local display_pid=$!
+
+    local waited=0
+    until [[ -e "${DISPLAY_SOCKET}" ]]; do
+        if ((waited >= 300)) || ! kill -0 "${display_pid}" 2>/dev/null; then
+            log "the display did not start"
+            kill "${display_pid}" 2>/dev/null
+            return 0
+        fi
+        sleep 0.1
+        waited=$((waited + 1))
+    done
+    log "display started"
+
+    WAYLAND_DISPLAY="${DISPLAY_NAME}" GDK_BACKEND=wayland python3 "${HERE}/app.py" >>"${LOG}" 2>&1 &
+    local app_pid=$!
+
+    # If the page has not come up within 45 seconds, give up and use the standard installer
+    waited=0
+    until [[ -e "${READY}" ]]; do
+        if ! kill -0 "${app_pid}" 2>/dev/null; then
+            log "the installer screens stopped before they appeared"
+            break
+        fi
+        if ((waited >= 450)); then
+            log "the installer screens did not appear in time"
+            kill "${app_pid}" 2>/dev/null
+            break
+        fi
+        sleep 0.1
+        waited=$((waited + 1))
+    done
+
+    wait "${app_pid}" 2>/dev/null
+    log "installer screens finished; answer file present: $([[ -e /run/install/ks.cfg ]] && echo yes || echo no)"
+
+    # Close the display so Anaconda can start its own
+    kill "${display_pid}" 2>/dev/null
+    pkill -x gnome-kiosk 2>/dev/null
+    wait "${display_pid}" 2>/dev/null
+    [[ -e "${DISPLAY_SOCKET}" ]] && mv -f "${DISPLAY_SOCKET}" /run/reimei-installer/old-display-socket
+    return 0
+}
+
+show_screens
+log "starting anaconda"
+exec anaconda "$@"

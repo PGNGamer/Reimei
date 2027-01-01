@@ -206,9 +206,19 @@ for modules_dir in /usr/lib/modules/*/; do
     chmod 0600 "${modules_dir}initramfs.img"
 done
 
-### 7. Setup window ###########################################################
+### 7. First-start setup (creates the account) ################################
+# Like Windows' first start: the first time an installed PC boots, before any
+# login, a setup wizard asks for language, keyboard, time zone and network, and
+# creates the first user account. This is KDE's own Plasma Setup. Fedora's KDE
+# edition uses it; Bazzite removes it because its installer creates the user.
+# It runs once, and not at all if an account already exists.
+
+dnf5 install -y plasma-setup
+systemctl enable plasma-setup.service
+
+### 8. Setup window ###########################################################
 # nokaze-setup shows the animated setup page (system_files/usr/share/nokaze/setup)
-# the first time each user signs in. It is a small GTK window with a web view.
+# the first time each user signs in, after the first-start setup above. It is a small GTK window with a web view.
 
 dnf5 install -y webkitgtk6.0 python3-gobject
 
@@ -216,6 +226,6 @@ dnf5 install -y webkitgtk6.0 python3-gobject
 # Setup takes that place; the Portal stays in the app menu.
 rm -f /etc/skel/.config/autostart/bazzite-portal.desktop
 
-### 8. First-boot apps ########################################################
+### 9. First-boot apps ########################################################
 
 systemctl enable nokaze-first-boot-apps.service

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Builds the Reimei setup page from branding/setup/setup-page.html.
+"""Builds the Reimei setup page and the installer page from their sources.
 
     python3 tools/make-setup-page.py
 
-Embeds the fonts (Inter and Inter Display, SIL Open Font License) so the page
-looks the same with no internet, and writes two files:
-    system_files/usr/share/nokaze/setup/index.html   the page the OS shows
-    branding/setup/preview.html                      the same page for a web preview
+Embeds the fonts (Inter and Inter Display, SIL Open Font License) so the pages
+look the same with no internet, and writes, for each page, the full document and a
+copy that opens in any web browser:
+    branding/setup/setup-page.html      -> system_files/usr/share/nokaze/setup/index.html, branding/setup/preview.html
+    installer/ui/installer-page.html    -> installer/ui/index.html, installer/ui/preview.html
 
 Needs Python 3 with fonttools and brotli (pip install fonttools brotli) and the
 Inter fonts installed, or their paths in the INTER_DIR environment variable.
@@ -49,32 +50,33 @@ def font_face(family, weight, filename):
             f'src:url(data:font/woff2;base64,{data}) format("woff2")}}')
 
 
-def main():
+def build(source, document, preview):
+    """Fill the fonts, logo and pictures into a page source; write the full document and the preview copy."""
     fonts = "\n".join(font_face(*face) for face in FACES)
-    page = SOURCE.read_text(encoding="utf-8").replace("/*FONTS*/", fonts)
+    page = source.read_text(encoding="utf-8").replace("/*FONTS*/", fonts)
     logo = json.loads((ROOT / "branding/logo-paths.json").read_text())   # written by tools/make-logo.py
     for key, value in (("{{LOGO_VIEWBOX}}", logo["viewBox"]), ("{{LOGO_FULL}}", logo["full"]), ("{{LOGO_MARK}}", logo["mark"])):
         page = page.replace(key, value)
 
-    # one card per wallpaper, with its own small picture (list written by tools/make-branding.py)
-    cards = []
-    for index, wall in enumerate(json.loads((ROOT / "branding/wallpapers.json").read_text())):
-        shot = ROOT / "system_files/usr/share/wallpapers" / wall["id"] / "contents/screenshot.jpg"
-        picture = base64.b64encode(shot.read_bytes()).decode()
-        cards.append(
-            f'          <button class="wall" type="button" data-wall="{wall["id"]}" aria-pressed="{"true" if index == 0 else "false"}">\n'
-            f'            <span class="pic" style="background-image:url(data:image/jpeg;base64,{picture})"></span>\n'
-            f'            <span class="name">{wall["title"].removeprefix("Reimei ") if index else wall["title"]}</span><span class="sub">{wall["about"]}</span>\n'
-            f'            <span class="tick"><svg aria-hidden="true"><use href="#check"/></svg></span>\n'
-            f'          </button>')
-    page = page.replace("{{WALLS}}", "\n".join(cards))
+    if "{{WALLS}}" in page:
+        # one card per wallpaper, with its own small picture (list written by tools/make-branding.py)
+        cards = []
+        for index, wall in enumerate(json.loads((ROOT / "branding/wallpapers.json").read_text())):
+            shot = ROOT / "system_files/usr/share/wallpapers" / wall["id"] / "contents/screenshot.jpg"
+            picture = base64.b64encode(shot.read_bytes()).decode()
+            cards.append(
+                f'          <button class="wall" type="button" data-wall="{wall["id"]}" aria-pressed="{"true" if index == 0 else "false"}">\n'
+                f'            <span class="pic" style="background-image:url(data:image/jpeg;base64,{picture})"></span>\n'
+                f'            <span class="name">{wall["title"].removeprefix("Reimei ") if index else wall["title"]}</span><span class="sub">{wall["about"]}</span>\n'
+                f'            <span class="tick"><svg aria-hidden="true"><use href="#check"/></svg></span>\n'
+                f'          </button>')
+        page = page.replace("{{WALLS}}", "\n".join(cards))
 
-    preview = ROOT / "branding/setup/preview.html"
     preview.write_text(page, encoding="utf-8")
 
-    # The OS shows the page from a file, so it needs to be a complete document
+    # The OS and the installer show the page from a file, so it needs to be a complete document
     head, _, rest = page.partition("<style>")
-    document = (
+    text = (
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
         + head
@@ -82,10 +84,20 @@ def main():
         + "<style>" + rest.replace("<svg width=\"0\"", "</head>\n<body>\n<svg width=\"0\"", 1)
         + "\n</body>\n</html>\n"
     )
-    target = ROOT / "system_files/usr/share/nokaze/setup/index.html"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(document, encoding="utf-8")
-    print(f"wrote {target} ({target.stat().st_size // 1024} KB) and {preview}")
+    document.parent.mkdir(parents=True, exist_ok=True)
+    document.write_text(text, encoding="utf-8")
+    print(f"wrote {document} ({document.stat().st_size // 1024} KB) and {preview}")
+
+
+def main():
+    # the first-run setup page the OS shows
+    build(ROOT / "branding/setup/setup-page.html",
+          ROOT / "system_files/usr/share/nokaze/setup/index.html",
+          ROOT / "branding/setup/preview.html")
+    # the installer's own screens, shown from the installer USB
+    build(ROOT / "installer/ui/installer-page.html",
+          ROOT / "installer/ui/index.html",
+          ROOT / "installer/ui/preview.html")
 
 
 if __name__ == "__main__":

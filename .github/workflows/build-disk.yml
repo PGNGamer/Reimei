@@ -68,6 +68,8 @@ jobs:
           variant: Kinoite
           iso_name: ${{ env.IMAGE_NAME }}-installer.iso
           additional_templates: /github/workspace/installer/lorax_templates/reimei.tmpl
+          # Room in the installer's own small system for the web view the Reimei screens use
+          rootfs_size: "4"
           # Lets a PC with Secure Boot switched on enrol the key Bazzite's kernel is signed with
           secure_boot_key_url: https://github.com/ublue-os/bazzite/raw/main/secure_boot.der
           enrollment_password: universalblue
