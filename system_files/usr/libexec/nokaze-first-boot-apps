@@ -1,0 +1,48 @@
+#!/usr/bin/bash
+# Installs the apps listed in /usr/share/nokaze/flatpaks.list from Flathub.
+# Started by nokaze-first-boot-apps.service. Without internet it exits with an
+# error and systemd tries again a minute later. Once it has run online it
+# leaves a marker file and does not run again.
+#
+# Run it again by hand:  sudo /usr/libexec/nokaze-first-boot-apps --force
+
+set -u
+
+LIST="${NOKAZE_FLATPAK_LIST:-/usr/share/nokaze/flatpaks.list}"
+STATE_DIR="${NOKAZE_STATE_DIR:-/var/lib/nokaze}"
+DONE_FILE="${STATE_DIR}/first-boot-apps.done"
+
+if [[ "${1:-}" != "--force" && -f "${DONE_FILE}" ]]; then
+    echo "Default apps were already installed. Use --force to run again."
+    exit 0
+fi
+
+if ! curl -fsS --max-time 20 -o /dev/null https://dl.flathub.org/repo/flathub.flatpakrepo; then
+    echo "Flathub is not reachable yet, will try again." >&2
+    exit 1
+fi
+
+flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo || :
+flatpak remote-modify --system --enable flathub || :
+
+failed=()
+while IFS= read -r line; do
+    app="${line%%#*}"
+    app="${app//[[:space:]]/}"
+    [[ -z "${app}" ]] && continue
+    echo "Installing ${app}"
+    if ! flatpak install --system --noninteractive --or-update flathub "${app}"; then
+        failed+=("${app}")
+    fi
+done <"${LIST}"
+
+mkdir -p "${STATE_DIR}"
+{
+    echo "finished: $(date -Is)"
+    echo "failed: ${failed[*]:-none}"
+} >"${DONE_FILE}"
+
+if ((${#failed[@]} > 0)); then
+    echo "These apps could not be installed: ${failed[*]}" >&2
+fi
+exit 0

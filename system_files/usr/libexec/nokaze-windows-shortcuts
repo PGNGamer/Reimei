@@ -1,0 +1,320 @@
+#!/usr/bin/python3
+"""Turns Windows shortcuts inside the Reimei Windows environment into app menu entries.
+
+    nokaze-windows-shortcuts sync          create / remove app menu entries, print new names
+    nokaze-windows-shortcuts resolve LNK   print target, working folder and arguments (NUL separated)
+
+When a Windows installer finishes it leaves .lnk shortcuts on the Windows
+desktop and in the Windows Start Menu. `sync` reads those and writes matching
+entries to ~/.local/share/applications so the programs show up in the normal
+app menu, with their own icons where they can be extracted.
+"""
+
+import hashlib
+import os
+import shlex
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+PREFIX = Path(os.environ.get("WINEPREFIX") or Path.home() / "Games/nokaze-windows")
+DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+APPS_DIR = DATA_HOME / "applications"
+ICON_DIR = DATA_HOME / "icons/nokaze-windows"
+ENTRY_PREFIX = "nokaze-win-"
+GENERIC_ICON = "application-x-ms-dos-executable"
+
+# Shortcuts installers add that are not programs anyone wants in the menu
+SKIP_WORDS = ("uninstall", "unins0", "readme", "read me", "website", "web site",
+              "help", "manual", "license", "release notes", "changelog")
+
+
+def parse_lnk(path):
+    """Read a Windows .lnk file (MS-SHLLINK). Returns a dict, or None if it is not one."""
+    data = Path(path).read_bytes()
+    if len(data) < 76 or struct.unpack_from("<I", data, 0)[0] != 0x4C:
+        return None
+    flags = struct.unpack_from("<I", data, 20)[0]
+    has_idlist, has_linkinfo = flags & 0x01, flags & 0x02
+    is_unicode = flags & 0x80
+    pos = 76
+
+    idlist_target = None
+    if has_idlist:
+        idlist_size = struct.unpack_from("<H", data, pos)[0]
+        idlist_target = parse_idlist(data[pos + 2:pos + 2 + idlist_size])
+        pos += 2 + idlist_size
+
+    target = None
+    if has_linkinfo:
+        start = pos
+        size, header_size, info_flags = struct.unpack_from("<III", data, start)
+        local_off = struct.unpack_from("<I", data, start + 16)[0]
+        suffix_off = struct.unpack_from("<I", data, start + 24)[0]
+
+        def cstr(offset):
+            end = data.index(b"\x00", start + offset)
+            return data[start + offset:end].decode("cp1252", "replace")
+
+        def wstr(offset):
+            end = start + offset
+            while data[end:end + 2] != b"\x00\x00":
+                end += 2
+            return data[start + offset:end].decode("utf-16-le", "replace")
+
+        if info_flags & 0x01:  # the shortcut points at a local file
+            if header_size >= 0x24:
+                local_w, suffix_w = struct.unpack_from("<II", data, start + 28)
+                target = wstr(local_w) + (wstr(suffix_w) if suffix_w else "")
+            else:
+                target = cstr(local_off) + (cstr(suffix_off) if suffix_off else "")
+        pos = start + size
+
+    strings = {}
+    for bit, name in ((0x04, "name"), (0x08, "relative"), (0x10, "workdir"),
+                      (0x20, "args"), (0x40, "icon")):
+        if not flags & bit:
+            continue
+        count = struct.unpack_from("<H", data, pos)[0]
+        pos += 2
+        if is_unicode:
+            strings[name] = data[pos:pos + count * 2].decode("utf-16-le", "replace")
+            pos += count * 2
+        else:
+            strings[name] = data[pos:pos + count].decode("cp1252", "replace")
+            pos += count
+
+    return {"target": target or idlist_target, **strings}
+
+
+def parse_idlist(data):
+    """Rebuild a path like C:\\Folder\\app.exe from a shortcut's item ID list.
+
+    Some shortcuts carry the target only in this form. Each item is one step of
+    the path: the drive first, then one item per folder and one for the file.
+    """
+    parts = []
+    pos = 0
+    try:
+        while pos + 2 <= len(data):
+            size = struct.unpack_from("<H", data, pos)[0]
+            if size < 3:
+                break
+            item = data[pos:pos + size]
+            pos += size
+            kind = item[2] & 0x70
+            if kind == 0x20:  # drive, stored as "C:\"
+                parts = [item[3:item.index(b"\x00", 3)].decode("cp1252", "replace").rstrip("\\")]
+            elif kind == 0x30 and parts:  # folder or file
+                name = long_name(item)
+                if name is None:
+                    if item[2] & 0x04:
+                        end = 14
+                        while item[end:end + 2] != b"\x00\x00":
+                            end += 2
+                        name = item[14:end].decode("utf-16-le", "replace")
+                    else:
+                        name = item[14:item.index(b"\x00", 14)].decode("cp1252", "replace")
+                parts.append(name)
+    except (ValueError, IndexError, struct.error):
+        return None
+    if len(parts) < 2:
+        return None
+    return "\\".join(parts)
+
+
+def long_name(item):
+    """The full (not 8.3-shortened) name stored in an item's 0xBEEF0004 extension block."""
+    sig = item.find(b"\x04\x00\xef\xbe")
+    if sig < 4:
+        return None
+    block = sig - 4
+    version = struct.unpack_from("<H", item, block + 2)[0]
+    pos = block + 18
+    if version >= 7:
+        pos += 18
+    if version >= 3:
+        pos += 2
+    if version >= 9:
+        pos += 4
+    if version >= 8:
+        pos += 4
+    end = pos
+    while end + 2 <= len(item) and item[end:end + 2] != b"\x00\x00":
+        end += 2
+    name = item[pos:end].decode("utf-16-le", "replace")
+    return name or None
+
+
+def win_to_unix(winpath):
+    """C:\\Program Files\\App\\app.exe -> the real file inside the Windows environment.
+
+    Windows ignores upper and lower case in file names and Linux does not, so
+    each part of the path is matched without regard to case.
+    """
+    if not winpath or len(winpath) < 3 or winpath[1] != ":":
+        return None
+    drive = PREFIX / "dosdevices" / (winpath[0].lower() + ":")
+    if not drive.exists():
+        if winpath[0].lower() == "c":
+            drive = PREFIX / "drive_c"
+        elif winpath[0].lower() == "z":
+            drive = Path("/")
+        else:
+            return None
+    current = drive.resolve()
+    for part in [p for p in winpath[2:].replace("/", "\\").split("\\") if p]:
+        candidate = current / part
+        if not candidate.exists():
+            try:
+                matches = [c for c in current.iterdir() if c.name.lower() == part.lower()]
+            except OSError:
+                return None
+            if not matches:
+                return None
+            candidate = matches[0]
+        current = candidate
+    return current
+
+
+def resolve(lnk_path):
+    """Returns (program file, working folder, [arguments]) for a shortcut, or None."""
+    lnk_path = Path(lnk_path)
+    try:
+        info = parse_lnk(lnk_path)
+    except (OSError, struct.error, ValueError):
+        return None
+    if not info:
+        return None
+    target = win_to_unix(info.get("target"))
+    if target is None and info.get("relative"):
+        guess = (lnk_path.parent / info["relative"].replace("\\", "/")).resolve()
+        target = guess if guess.exists() else None
+    if target is None or not target.is_file():
+        return None
+    workdir = win_to_unix(info.get("workdir")) or target.parent
+    try:
+        args = [a.strip('"') for a in shlex.split(info.get("args", ""), posix=False)]
+    except ValueError:
+        args = info.get("args", "").split()
+    return target, workdir, args
+
+
+def shortcut_dirs():
+    users = PREFIX / "drive_c/users"
+    if users.is_dir():
+        for user in sorted(users.iterdir()):
+            # Start Menu first, so its (usually cleaner) name wins over the desktop copy
+            yield user / "AppData/Roaming/Microsoft/Windows/Start Menu/Programs"
+            yield user / "Desktop"
+    yield PREFIX / "drive_c/ProgramData/Microsoft/Windows/Start Menu/Programs"
+
+
+def extract_icon(exe, dest):
+    """Pull the largest icon out of a Windows program. Returns the PNG path or None."""
+    if not (shutil.which("wrestool") and shutil.which("icotool")):
+        return None
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["wrestool", "-x", "-t", "14", "-o", tmp, str(exe)],
+                           check=True, capture_output=True, timeout=30)
+            for ico in list(Path(tmp).glob("*.ico")):
+                subprocess.run(["icotool", "-x", "-o", tmp, str(ico)],
+                               check=False, capture_output=True, timeout=30)
+            pngs = sorted(Path(tmp).glob("*.png"), key=lambda p: p.stat().st_size)
+            if not pngs:
+                return None
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(pngs[-1], dest)
+            return dest
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def exec_quote(text):
+    """Quote one argument for the Exec= line of a .desktop file."""
+    for char in ("\\", '"', "`", "$"):
+        text = text.replace(char, "\\" + char)
+    # .desktop string values need backslashes doubled, and % written as %%
+    return '"' + text.replace("\\", "\\\\").replace("%", "%%") + '"'
+
+
+def sync():
+    wanted = {}
+    seen_targets = set()
+    for folder in shortcut_dirs():
+        if not folder.is_dir():
+            continue
+        for lnk in sorted(folder.rglob("*.lnk")):
+            name = lnk.stem
+            resolved = resolve(lnk)
+            if not resolved:
+                continue
+            target, _workdir, args = resolved
+            if target.suffix.lower() != ".exe":
+                continue
+            haystack = (name + " " + target.name).lower()
+            if any(word in haystack for word in SKIP_WORDS):
+                continue
+            key = (str(target), tuple(args))
+            if key in seen_targets:
+                continue
+            seen_targets.add(key)
+            digest = hashlib.sha1(repr(key).encode()).hexdigest()[:12]
+            wanted[ENTRY_PREFIX + digest] = (name, lnk, target)
+
+    APPS_DIR.mkdir(parents=True, exist_ok=True)
+    existing = {p.stem: p for p in APPS_DIR.glob(ENTRY_PREFIX + "*.desktop")}
+
+    for entry_id, path in existing.items():
+        if entry_id not in wanted:
+            path.unlink(missing_ok=True)
+            (ICON_DIR / (entry_id + ".png")).unlink(missing_ok=True)
+
+    added = []
+    for entry_id, (name, lnk, target) in wanted.items():
+        if entry_id in existing:
+            continue
+        icon = extract_icon(target, ICON_DIR / (entry_id + ".png"))
+        lines = [
+            "[Desktop Entry]",
+            "Type=Application",
+            "Name=" + name.replace("\n", " "),
+            "Comment=Windows program",
+            "Exec=nokaze-run-exe --shortcut " + exec_quote(str(lnk)),
+            "Icon=" + (str(icon) if icon else GENERIC_ICON),
+            "Terminal=false",
+            "Categories=Utility;",
+            "StartupWMClass=" + target.name.lower(),
+            "",
+        ]
+        (APPS_DIR / (entry_id + ".desktop")).write_text("\n".join(lines), encoding="utf-8")
+        added.append(name)
+
+    if added or len(existing) != len(wanted):
+        if shutil.which("update-desktop-database"):
+            subprocess.run(["update-desktop-database", str(APPS_DIR)],
+                           check=False, capture_output=True)
+    print("\n".join(added))
+
+
+def main(argv):
+    if len(argv) == 2 and argv[1] == "sync":
+        sync()
+        return 0
+    if len(argv) == 3 and argv[1] == "resolve":
+        resolved = resolve(argv[2])
+        if not resolved:
+            return 1
+        target, workdir, args = resolved
+        sys.stdout.write("\0".join([str(target), str(workdir), *args]) + "\0")
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

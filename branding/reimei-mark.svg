@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 84 486 296" width="972" height="592">
+  <!-- Reimei small mark: a sun and its halo rising over the horizon -->
+  <defs>
+    <linearGradient id="g" x1="10" x2="496" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0778c0"/><stop offset=".5" stop-color="#029fdb"/><stop offset="1" stop-color="#68c8f0"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#g)" d="M40 300L40 211L167 84L345 84L472 211L472 300L432 300L432 227L329 124L183 124L80 227L80 300ZM144 300L144 254L210 188L302 188L368 254L368 300ZM32 328L496 328L474 380L10 380Z"/>
+</svg>

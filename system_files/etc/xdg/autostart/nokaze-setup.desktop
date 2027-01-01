@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Reimei Setup
+Comment=Shows the welcome and setup window the first time a user signs in
+Exec=nokaze-setup --first-run
+Icon=reimei-logo
+Terminal=false
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2

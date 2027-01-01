@@ -1,0 +1,198 @@
+#!/usr/bin/python3
+"""Reimei Setup: the first-run welcome and setup window.
+
+Shows /usr/share/nokaze/setup/index.html in its own window and carries out the
+choices made on that page: wallpaper, accent colour and extra apps.
+
+    nokaze-setup              open setup
+    nokaze-setup --first-run  open setup only if this user has not been through it
+
+The page can only ask for the actions listed in this file, and only with the
+values listed here. Anything else it sends is ignored.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import urllib.request
+from pathlib import Path
+
+PAGE = "/usr/share/nokaze/setup/index.html"
+MARKER = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "nokaze/setup-done"
+
+WALLPAPER_DIR = Path("/usr/share/wallpapers")
+ACCENTS = {"#029fdb", "#68c8f0", "#8b7bff", "#3ddc97", "#ff7a45"}
+EXTRAS = {
+    "com.discordapp.Discord", "com.obsproject.Studio", "com.spotify.Client", "org.videolan.VLC",
+    "org.libretro.RetroArch", "com.google.Chrome", "org.libreoffice.LibreOffice", "org.gimp.GIMP",
+}
+
+
+def run(command):
+    """Run a command, return True if it succeeded."""
+    try:
+        return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, check=False).returncode == 0
+    except OSError:
+        return False
+
+
+def installed_apps():
+    try:
+        out = subprocess.run(["flatpak", "list", "--app", "--columns=application"],
+                             capture_output=True, text=True, check=False).stdout
+    except OSError:
+        return []
+    return sorted({line.strip() for line in out.splitlines() if line.strip()} & EXTRAS)
+
+
+def flathub_icons():
+    """Address of each extra app's own icon, from Flathub's catalogue. Empty when offline."""
+    icons = {}
+    for app in sorted(EXTRAS):
+        try:
+            with urllib.request.urlopen(f"https://flathub.org/api/v2/appstream/{app}", timeout=6) as reply:
+                url = json.load(reply).get("icon", "")
+        except (OSError, ValueError):
+            continue
+        if isinstance(url, str) and url.startswith("https://dl.flathub.org/"):
+            icons[app] = url
+    return icons
+
+
+def wallpaper_file(name):
+    """The picture for one of the Reimei wallpapers, or None for any other name."""
+    if not isinstance(name, str) or not re.fullmatch(r"Reimei[A-Za-z]*", name):
+        return None
+    picture = WALLPAPER_DIR / name / "contents/images/3840x2160.jpg"
+    return str(picture) if picture.is_file() else None
+
+
+def mark_done():
+    MARKER.parent.mkdir(parents=True, exist_ok=True)
+    MARKER.write_text("done\n")
+
+
+class Actions:
+    """Everything the page may ask for. `emit` sends a message back to the page."""
+
+    def __init__(self, emit, close, launch, run_command=run, list_installed=installed_apps, real_name=None,
+                 find_icons=flathub_icons):
+        self.emit, self.close, self.launch = emit, close, launch
+        self.run, self.list_installed, self.real_name = run_command, list_installed, real_name
+        self.find_icons = find_icons
+        self.install_thread = None
+
+    def handle(self, text):
+        try:
+            message = json.loads(text)
+            action = message.get("action")
+        except (ValueError, AttributeError):
+            return
+        if action == "ready":
+            threading.Thread(target=self._send_state, daemon=True).start()
+        elif action == "setWallpaper" and wallpaper_file(message.get("id")):
+            self.run(["plasma-apply-wallpaperimage", wallpaper_file(message["id"])])
+        elif action == "setAccent" and message.get("color") in ACCENTS:
+            self.run(["plasma-apply-colorscheme", "--accent-color", message["color"]])
+        elif action == "install" and isinstance(message.get("ids"), list):
+            ids = [i for i in message["ids"] if i in EXTRAS]
+            if ids and not self.installing():
+                self.install_thread = threading.Thread(target=self._install, args=(ids,))
+                self.install_thread.start()
+        elif action == "launch" and message.get("target") == "steam":
+            self.launch("steam.desktop")
+        elif action == "finish":
+            mark_done()
+            self.close()
+
+    def installing(self):
+        return self.install_thread is not None and self.install_thread.is_alive()
+
+    def _send_state(self):
+        self.emit({"type": "state", "name": self.real_name, "installed": self.list_installed()})
+        icons = self.find_icons()
+        if icons:
+            self.emit({"type": "icons", "icons": icons})
+
+    def _install(self, ids):
+        for app in ids:
+            self.emit({"type": "install", "id": app, "status": "installing"})
+            ok = self.run(["flatpak", "install", "--system", "--noninteractive", "--or-update", "flathub", app])
+            self.emit({"type": "install", "id": app, "status": "done" if ok else "failed"})
+
+
+def main(argv):
+    if "--first-run" in argv and MARKER.exists():
+        return 0
+
+    # WebKit's default renderer draws incorrectly with some NVIDIA drivers
+    if os.path.exists("/proc/driver/nvidia"):
+        os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    gi.require_version("WebKit", "6.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk, WebKit
+
+    app = Gtk.Application(application_id="com.nokaze.Setup")
+    state = {}
+
+    def emit(message):
+        script = "window.ReimeiSetup && window.ReimeiSetup.receive(%s);" % json.dumps(message)
+        GLib.idle_add(lambda: state["view"].evaluate_javascript(script, -1, None, None, None, None) and False)
+
+    def launch(desktop_id):
+        try:
+            Gio.DesktopAppInfo.new(desktop_id).launch([], None)
+        except (TypeError, GLib.Error):
+            pass
+
+    def close():
+        GLib.idle_add(lambda: state["window"].close() and False)
+
+    actions = Actions(emit, close, launch)
+    name = GLib.get_real_name() or ""
+    actions.real_name = name.split()[0] if name and name != "Unknown" else None
+
+    def on_close(_window):
+        # Closing the window counts as done, so setup does not come back at every login.
+        mark_done()
+        if actions.installing():
+            # Keep running, without a window, until the chosen apps have finished installing
+            app.hold()
+            threading.Thread(target=lambda: (actions.install_thread.join(), GLib.idle_add(app.release)), daemon=True).start()
+        return False
+
+    def on_activate(_app):
+        if "window" in state:
+            state["window"].present()
+            return
+        manager = WebKit.UserContentManager()
+        manager.connect("script-message-received::nokaze", lambda _m, value: actions.handle(value.to_string()))
+        manager.register_script_message_handler("nokaze", None)
+        view = WebKit.WebView(user_content_manager=manager)
+        black = Gdk.RGBA()
+        black.parse("#05080d")
+        view.set_background_color(black)
+        view.connect("context-menu", lambda *_args: True)   # no right-click browser menu
+        view.load_uri("file://" + PAGE)
+
+        window = Gtk.ApplicationWindow(application=app, title="Reimei Setup")
+        window.set_default_size(1280, 800)
+        window.set_child(view)
+        window.connect("close-request", on_close)
+        state.update(view=view, window=window)
+        window.maximize()
+        window.present()
+
+    app.connect("activate", on_activate)
+    return app.run([])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

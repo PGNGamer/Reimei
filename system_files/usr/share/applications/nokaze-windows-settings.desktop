@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Windows Program Settings
+Comment=Settings for Windows programs: Windows version, libraries, graphics, drives
+Exec=nokaze-run-exe --settings
+Icon=preferences-system
+Terminal=false
+Categories=Settings;
+Keywords=windows;exe;wine;proton;winecfg;

@@ -1,0 +1,134 @@
+#!/usr/bin/bash
+# Windows program support for Reimei.
+#
+#   nokaze-run-exe FILE [ARGS]     run a .exe, or install a .msi
+#   nokaze-run-exe --shortcut LNK  start an installed program from its Windows shortcut
+#   nokaze-run-exe --pick          choose a .exe or .msi in a file dialog
+#   nokaze-run-exe --settings      open the Windows settings panel (winecfg)
+#   nokaze-run-exe --remove        open the Windows "remove programs" list
+#   nokaze-run-exe --sync          refresh the app menu from installed programs
+#
+# Programs run with the GE-Proton built into the OS, through umu-launcher
+# (part of Bazzite). They all share one Windows environment, kept in
+# ~/Games/nokaze-windows. Deleting that folder removes every Windows program
+# installed this way and starts fresh.
+
+set -u
+
+SHORTCUTS=/usr/libexec/nokaze-windows-shortcuts
+TOOLS=/usr/share/steam/compatibilitytools.d
+
+proton="$(find "${TOOLS}" -maxdepth 1 -type d -name 'GE-Proton*' 2>/dev/null | sort -V | tail -n 1)"
+if [[ -n "${proton}" ]]; then
+    export PROTONPATH="${proton}"
+fi
+export GAMEID="${GAMEID:-umu-default}"
+export WINEPREFIX="${WINEPREFIX:-${HOME}/Games/nokaze-windows}"
+
+notify() {
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send -a "Windows Programs" -i application-x-ms-dos-executable "$1" "${2:-}" || :
+    elif command -v kdialog >/dev/null 2>&1; then
+        kdialog --title "Windows Programs" --passivepopup "$1 ${2:-}" 8 || :
+    fi
+}
+
+usage() {
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# One-time setup of the shared Windows environment: the Visual C++ runtime and
+# the standard Windows fonts, which most Windows programs expect to find.
+# Needs internet. If it fails it is tried again on the next run.
+prepare() {
+    mkdir -p "${WINEPREFIX}"
+    [[ -f "${WINEPREFIX}/.nokaze-ready" || "${NOKAZE_SKIP_RUNTIMES:-0}" == "1" ]] && return 0
+    notify "Setting up Windows program support" "This happens once and takes a few minutes."
+    if umu-run winetricks vcrun2022 corefonts; then
+        touch "${WINEPREFIX}/.nokaze-ready"
+    else
+        echo "Could not install the Visual C++ runtime and fonts; will try again next time." >&2
+    fi
+}
+
+# Add newly installed programs to the app menu and remove ones that are gone
+sync_menu() {
+    local added
+    added="$("${SHORTCUTS}" sync 2>/dev/null)" || return 0
+    if [[ -n "${added}" ]]; then
+        notify "Added to the app menu" "${added//$'\n'/, }"
+    fi
+}
+
+run_file() {
+    local file="$1"
+    shift
+    if [[ ! -f "${file}" ]]; then
+        echo "File not found: ${file}" >&2
+        return 2
+    fi
+    file="$(realpath -- "${file}")"
+    prepare
+    local rc=0
+    case "${file,,}" in
+        *.msi)
+            # msiexec is a Windows program, so it needs the path in Windows form.
+            # Drive Z: is the Linux file system.
+            local winpath="Z:${file//\//\\}"
+            STEAM_COMPAT_INSTALL_PATH="$(dirname -- "${file}")" umu-run msiexec /i "${winpath}" "$@" || rc=$?
+            ;;
+        *)
+            umu-run "${file}" "$@" || rc=$?
+            ;;
+    esac
+    sync_menu
+    return "${rc}"
+}
+
+run_shortcut() {
+    local lnk="$1"
+    local -a parts=()
+    prepare
+    if mapfile -d '' parts < <("${SHORTCUTS}" resolve "${lnk}") && ((${#parts[@]} >= 2)); then
+        local target="${parts[0]}" workdir="${parts[1]}"
+        if [[ -n "${workdir}" && -d "${workdir}" ]]; then
+            cd -- "${workdir}" || :
+        fi
+        umu-run "${target}" "${parts[@]:2}"
+    else
+        # The shortcut could not be read here, so let Windows open it itself
+        umu-run start /unix "${lnk}"
+    fi
+}
+
+case "${1:-}" in
+    "" | -h | --help)
+        usage
+        [[ -n "${1:-}" ]] && exit 0
+        exit 2
+        ;;
+    --shortcut)
+        [[ -n "${2:-}" ]] || { usage >&2; exit 2; }
+        run_shortcut "$2"
+        ;;
+    --pick)
+        file="$(kdialog --title "Choose a Windows program or installer" \
+            --getopenfilename "${HOME}" "Windows programs (*.exe *.msi *.EXE *.MSI)")" || exit 0
+        [[ -n "${file}" ]] && run_file "${file}"
+        ;;
+    --settings)
+        prepare
+        umu-run winecfg
+        ;;
+    --remove)
+        prepare
+        umu-run uninstaller
+        sync_menu
+        ;;
+    --sync)
+        "${SHORTCUTS}" sync
+        ;;
+    *)
+        run_file "$@"
+        ;;
+esac

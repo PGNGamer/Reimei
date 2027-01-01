@@ -1,0 +1,145 @@
+# Reimei
+
+A gaming desktop operating system. It plays Linux games natively and Windows games through Proton, and it is set up so that as much as possible works the first time the PC is switched on.
+
+Reimei is built on [Bazzite](https://bazzite.gg) (Fedora). Reimei (黎明) is Japanese for daybreak, the dawn of something new. The name is set by `OS_NAME` at the top of `build_files/build.sh`. A few internal program names still begin with `nokaze-`; nobody using the PC sees those.
+
+> **Status: not built or booted yet.** Everything here has been syntax-checked, and the build script, the first-boot app installer and the Windows program tools were each run in a mock system with stand-ins for the real commands. The image itself has never been built and nothing has run on real hardware, so expect to fix something on the first GitHub run. Test in a virtual machine or on a spare drive before installing on a PC you rely on.
+
+## What you get
+
+**From Bazzite, unchanged**
+
+- Steam, with Proton for Windows games, and Lutris
+- gamescope, MangoHud, vkBasalt, umu-launcher, winetricks
+- A gaming kernel, controller support, HDR, and graphics drivers already installed (the NVIDIA image includes NVIDIA's driver)
+- The KDE Plasma desktop
+- Updates that install in the background and can be rolled back from the boot menu if one breaks something
+
+**Added by Reimei**
+
+| Addition | What it is for |
+|---|---|
+| GE-Proton built into the system | Runs Windows games that Valve's Proton does not handle yet, and adds video codecs some games need. It shows up in Steam under Compatibility with no download, and updates with the OS. |
+| Heroic Games Launcher | Epic Games, GOG and Amazon Games libraries |
+| Bottles | Windows games and programs that come as a plain installer |
+| itch | itch.io games |
+| Prism Launcher | Minecraft Java Edition, including modpacks |
+| ProtonPlus and Protontricks | Managing Proton versions and fixing individual games |
+| Windows programs (`.exe`, `.msi`) | Double-click to run or install; installed programs appear in the app menu. See below. |
+| Reimei Setup | An animated welcome and setup window the first time each user signs in. See below. |
+| Reimei desktop and boot logo | Reimei wallpaper, colours and logo, and the Reimei logo while the PC starts. See below. |
+| Firefox and basic desktop apps | The official Bazzite installer adds these; this installer does not, so Reimei installs them itself |
+
+The launchers and apps in the table are downloaded from Flathub the first time the PC is online, a few gigabytes in the background. Until that finishes they are missing from the menu. The list is one file: `system_files/usr/share/nokaze/flatpaks.list`.
+
+## Windows programs
+
+Windows programs that are not games work the same way games do: through GE-Proton.
+
+- **Double-click a `.exe` or `.msi`** in the file manager and it runs. The app menu also has **Install Windows Program**, which opens a file picker.
+- **Installed programs show up in the app menu.** When an installer finishes, the shortcuts it created are turned into normal menu entries, with the program's own icon. Uninstalling removes them again.
+- **Windows Program Settings** opens the Windows settings panel (Windows version, libraries, drives). **Remove Windows Programs** opens the uninstall list.
+- The first time, it downloads the Visual C++ runtime and the standard Windows fonts, which most programs expect. That takes a few minutes and needs internet.
+- Everything installed this way lives in one folder, `~/Games/nokaze-windows`. Deleting that folder removes all of it and starts fresh.
+
+What to expect: many ordinary Windows programs and older software run. Some do not, and no Linux system can change that: current Adobe apps, Microsoft 365 desktop apps, Microsoft Store apps, and anything that installs its own Windows driver (some VPNs, anti-virus, hardware tools). Check a program at [appdb.winehq.org](https://appdb.winehq.org) first.
+
+Programs run this way can read and write the files in your home folder, like any other program you start. Only run installers you trust.
+
+## The Reimei look
+
+| Part | What it is | File |
+|---|---|---|
+| Boot logo | Reimei logo centred on black with a spinner below it | `system_files/usr/share/plymouth/themes/nokaze/watermark.png` |
+| Wallpaper | Six wallpapers. "Reimei" (beam of light with the logo) is the default for desktop, lock screen and login screen; Dusk, Dawn, Ridge, Aurora and Halo are in the wallpaper list and in Reimei Setup | `system_files/usr/share/wallpapers/` |
+| Colours | "Reimei" colour scheme: KDE's Breeze Dark with deeper blue-black surfaces and the logo's blue as the accent | `system_files/usr/share/color-schemes/Reimei.colors` |
+| App-menu button and About page | Reimei logo | `system_files/usr/share/icons/hicolor/` |
+
+The logo is drawn by `tools/make-logo.py`: a faceted halo rising over a horizon, with the kanji 黎明 under it. There are two versions. The full logo is used where it is large enough to read (boot screen, wallpaper, setup page, About page); the small mark, with a plain sun in place of the kanji, is used for the app-menu button and other small sizes. To change the design, edit that script, then run these in order and commit the result:
+
+```
+python3 tools/make-logo.py        # the logo itself (needs fonttools, cairosvg, Noto Sans CJK JP)
+python3 tools/make-branding.py    # boot logo, icons, wallpapers, colours (needs Pillow, NumPy)
+python3 tools/make-setup-page.py  # the setup page (needs fonttools, brotli, Inter)
+```
+
+The desktop settings apply to new user accounts. Someone who already has an account on the PC keeps their own wallpaper and colours and can pick the Reimei ones in System Settings. The panel layout, taskbar pins and window style are still Bazzite's. Bazzite's own welcome app (Bazzite Portal) no longer opens by itself but is still in the app menu.
+
+## Reimei Setup
+
+The first time a user signs in, a full-window setup page opens instead of Bazzite's welcome app. It has five animated steps: welcome, a choice of six wallpapers and five accent colours, extra apps (Discord, OBS Studio, Spotify, VLC, RetroArch, Google Chrome, LibreOffice, GIMP), a short "how it works here", and a finish screen that shows the extras installing. Choices apply straight away. It can be reopened from the app menu as **Reimei Setup**, and closing it counts as done.
+
+| Part | File |
+|---|---|
+| The page (design, text, animations, the list of extra apps) | `branding/setup/setup-page.html`, then run `python3 tools/make-setup-page.py` |
+| The window that shows it and carries out the choices | `system_files/usr/bin/nokaze-setup` |
+| A copy that opens in any web browser, for previewing | `branding/setup/preview.html` |
+
+The page was tested in a browser, at desktop and phone width and with a stand-in for the operating system. The window program uses GTK and WebKit, which could not be run here, so it is the least proven part of this repository. To add an extra app, add it to `EXTRAS` in both the page and `nokaze-setup`; the window refuses anything not on its own list.
+
+Each extra app shows a plain pictogram. When the PC is online, the window looks up each app's own icon on Flathub and the page swaps it in; offline, and in the browser preview, the pictograms stay.
+
+## What will not work
+
+- **Games with kernel-level anti-cheat that blocks Linux.** Valorant, Fortnite, the recent Call of Duty and Battlefield games, Apex Legends, Rainbow Six Siege, League of Legends and a few others refuse to run on any Linux system. No setting changes that; those games need Windows. Check a specific game at [areweanticheatyet.com](https://areweanticheatyet.com) and [protondb.com](https://www.protondb.com).
+- **Very old NVIDIA cards.** The NVIDIA image covers GTX 16-series and every RTX card. Older cards need Bazzite's `bazzite-nvidia` base instead; change the `base_image` line in `.github/workflows/build.yml`.
+- **Bazzite's rebase and rollback helper** still points at the official Bazzite images, because the files it reads are left untouched on purpose. Normal updates follow Reimei. Do not use that helper to change branch unless you mean to move the PC to stock Bazzite.
+
+## The two images
+
+| Image | For | Built on |
+|---|---|---|
+| `ghcr.io/pgngamer/reimei` | AMD and Intel graphics | `bazzite:stable` |
+| `ghcr.io/pgngamer/reimei-nvidia` | NVIDIA GTX 16-series and RTX | `bazzite-nvidia-open:stable` |
+
+Both get exactly the same Reimei changes.
+
+## Building it
+
+GitHub does the building. Nothing needs installing on your own PC.
+
+1. Create a **public** GitHub repository named `reimei` under the `PGNGamer` account and put these files in it, keeping the folder layout (including the hidden `.github` folder).
+   - A different account or name means editing `image-template.env` and the image address in both files in `disk_config/`.
+   - Public matters: the installer downloads the image without a login.
+2. Open the repository's **Actions** tab and enable workflows if GitHub asks.
+3. **Build container image** starts on its own after the first upload, and then every day so the OS picks up Bazzite's updates. It takes a while. When both jobs are green, the two images are published.
+4. On the Actions tab choose **Build installer ISO**, press **Run workflow**, and pick `amd-intel` or `nvidia`.
+5. When it finishes, download the ISO from the **Artifacts** section at the bottom of that run's page.
+
+## Installing it
+
+1. Write the ISO to a USB stick of 16 GB or more with Fedora Media Writer, Ventoy or balenaEtcher.
+2. Boot the PC from the stick and follow the installer. It erases the drive you install to.
+3. Leave the PC online after the first start so the default apps can download.
+
+A PC already running Bazzite or another Fedora Atomic system can switch without reinstalling:
+
+```
+sudo bootc switch ghcr.io/pgngamer/reimei:latest
+```
+
+Secure Boot: Bazzite's kernel is signed with Universal Blue's key, which has to be enrolled once. Either turn Secure Boot off in the BIOS or enrol that key as described in the Secure Boot section of [Bazzite's documentation](https://docs.bazzite.gg).
+
+## Changing it
+
+| To change | Edit |
+|---|---|
+| The OS name or default PC name | `OS_NAME` and `OS_HOSTNAME` in `build_files/build.sh` |
+| Apps installed on first boot | `system_files/usr/share/nokaze/flatpaks.list` |
+| Programs built into the system itself | add a `dnf5 install -y <package>` line to `build_files/build.sh` |
+| The logo, wallpapers or colours | `tools/make-logo.py` and `tools/make-branding.py`, then run the three scripts under "The Reimei look" |
+| Any other system file or setting | put the file under `system_files/` at the path it should have on the PC |
+| The Bazzite version it is built on | `base_image` in `.github/workflows/build.yml` |
+
+Every change pushed to the `main` branch rebuilds the images, and installed PCs pick the new version up with their next update.
+
+## Before selling PCs with it
+
+- **Sign the images.** Create a key with `cosign generate-key-pair` (empty password), add the contents of `cosign.key` as a repository secret named `SIGNING_SECRET`, and commit `cosign.pub`. The build then signs every image. Never upload `cosign.key` itself.
+- **Check the licences for what is preinstalled.** Bazzite is Apache-2.0 and its name and logo belong to its project, so describe this as "based on Bazzite". Steam and the NVIDIA driver are proprietary and have their own redistribution terms. Read those, or have a lawyer read them, before shipping them on hardware you sell.
+- **Finish the look.** The boot logo, wallpaper, colours and menu logo are Reimei's. The installer screens and the boot menu background are still Bazzite's or Fedora's.
+
+## Where this came from
+
+The build setup is Universal Blue's [image-template](https://github.com/ublue-os/image-template) (Apache-2.0), with these changes: two image variants in `build.yml`, signing made optional until a key is added, a simpler ISO-only `build-disk.yml`, and the Reimei files in `build_files/`, `system_files/`, `branding/` and `tools/`. The Reimei colour scheme is derived from KDE's Breeze Dark (`branding/BreezeDark.colors`, LGPL-2.0-or-later). The setup page embeds the Inter typeface, and the kanji in the logo are outlines from Noto Sans CJK JP (both SIL Open Font License).

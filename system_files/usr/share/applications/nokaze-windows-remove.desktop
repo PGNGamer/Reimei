@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Remove Windows Programs
+Comment=Uninstall Windows programs
+Exec=nokaze-run-exe --remove
+Icon=edit-delete
+Terminal=false
+Categories=Utility;
+Keywords=windows;exe;uninstall;wine;proton;

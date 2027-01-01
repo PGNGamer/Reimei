@@ -1,0 +1,190 @@
+#!/bin/bash
+# Turns a Bazzite desktop image into Reimei.
+# Runs once, inside the image build. Nothing here runs on the installed PC.
+
+set -ouex pipefail
+
+OS_NAME="Reimei"
+OS_HOSTNAME="reimei"
+
+### 1. Reimei system files ####################################################
+
+cp -avf /ctx/system_files/. /
+
+# Set permissions here so they survive an upload from Windows or the GitHub website
+chmod 0755 \
+    /usr/libexec/nokaze-first-boot-apps \
+    /usr/libexec/nokaze-windows-shortcuts \
+    /usr/bin/nokaze-run-exe \
+    /usr/bin/nokaze-setup
+chmod 0644 \
+    /usr/lib/systemd/system/nokaze-first-boot-apps.service \
+    /usr/share/applications/nokaze-*.desktop \
+    /usr/share/nokaze/flatpaks.list \
+    /usr/share/nokaze/desktop-layout.js \
+    /usr/share/nokaze/setup/index.html \
+    /etc/xdg/autostart/nokaze-setup.desktop \
+    /etc/xdg/kscreenlockerrc
+
+### 2. GE-Proton, built in ####################################################
+# Bazzite ships Steam with Valve's Proton. GE-Proton adds fixes and video codecs
+# for Windows games that the stock Proton does not run yet. Putting it in the
+# image means it is there on first boot and updates with every OS update.
+
+GE_REPO="https://github.com/GloriousEggroll/proton-ge-custom"
+GE_TAG="$(curl -fsSLI -o /dev/null -w '%{url_effective}' "${GE_REPO}/releases/latest")"
+GE_TAG="${GE_TAG##*/}"
+if [[ ! "${GE_TAG}" =~ ^GE-Proton[0-9]+-[0-9]+$ ]]; then
+    echo "Could not work out the latest GE-Proton version (got '${GE_TAG}')" >&2
+    exit 1
+fi
+
+curl -fL --retry 3 -o "/tmp/${GE_TAG}.tar.gz" "${GE_REPO}/releases/download/${GE_TAG}/${GE_TAG}.tar.gz"
+curl -fL --retry 3 -o "/tmp/${GE_TAG}.sha512sum" "${GE_REPO}/releases/download/${GE_TAG}/${GE_TAG}.sha512sum"
+(cd /tmp && sha512sum -c "${GE_TAG}.sha512sum")
+
+# Steam looks in this folder for extra compatibility tools on every start
+mkdir -p /usr/share/steam/compatibilitytools.d
+tar -xzf "/tmp/${GE_TAG}.tar.gz" --no-same-owner -C /usr/share/steam/compatibilitytools.d
+test -x "/usr/share/steam/compatibilitytools.d/${GE_TAG}/proton"
+rm -f "/tmp/${GE_TAG}.tar.gz" "/tmp/${GE_TAG}.sha512sum"
+
+### 3. Windows programs (.exe and .msi) #######################################
+# The tools themselves are in system_files (nokaze-run-exe and
+# nokaze-windows-shortcuts). Here: the icon extractor they use, and making
+# them the default when a .exe or .msi is double-clicked.
+
+# wrestool and icotool, used to give installed Windows programs their own icons
+dnf5 install -y icoutils
+
+MIME_FILE=/etc/xdg/mimeapps.list
+if ! grep -qs '^\[Default Applications\]' "${MIME_FILE}"; then
+    mkdir -p "$(dirname "${MIME_FILE}")"
+    printf '[Default Applications]\n' >>"${MIME_FILE}"
+fi
+for mime in \
+    application/x-ms-dos-executable \
+    application/x-msdownload \
+    application/vnd.microsoft.portable-executable \
+    application/x-msi; do
+    if ! grep -q "^${mime}=" "${MIME_FILE}"; then
+        sed -i "/^\[Default Applications\]/a ${mime}=nokaze-run-exe.desktop" "${MIME_FILE}"
+    fi
+done
+
+### 4. Name ###################################################################
+# Only the names people see are changed. ID stays "bazzite" and
+# /usr/share/ublue-os/image-info.json is left alone, because Bazzite's own
+# hardware setup, Steam and update scripts read them.
+
+set_os_release() {
+    local key="$1" value="$2" file=/usr/lib/os-release
+    if grep -q "^${key}=" "${file}"; then
+        sed -i "s|^${key}=.*|${key}=\"${value}\"|" "${file}"
+    else
+        echo "${key}=\"${value}\"" >>"${file}"
+    fi
+}
+
+set_os_release NAME "${OS_NAME}"
+set_os_release PRETTY_NAME "${OS_NAME}"
+set_os_release DEFAULT_HOSTNAME "${OS_HOSTNAME}"
+sed -i -E "s|^BOOTLOADER_NAME=\"?Bazzite|BOOTLOADER_NAME=\"${OS_NAME}|" /usr/lib/os-release
+
+### 5. Reimei desktop #########################################################
+# The pictures and colours are in system_files/usr/share (made from
+# branding/logo.png by tools/make-branding.py). This part switches them on.
+
+WALLPAPER="file:///usr/share/wallpapers/Reimei/contents/images/3840x2160.jpg"
+ACCENT="2,159,219" # the blue in the middle of the Reimei logo
+
+# Colours: the Reimei scheme (deep blue-black with the logo's blue) as the
+# default for every new user. Written to each system defaults folder KDE reads.
+for config_dir in /etc/xdg /usr/share/kde-settings/kde-profile/default/xdg; do
+    [[ -d "${config_dir}" ]] || continue
+    kwriteconfig6 --file "${config_dir}/kdeglobals" --group General --key ColorScheme Reimei
+    kwriteconfig6 --file "${config_dir}/kdeglobals" --group General --key AccentColor "${ACCENT}"
+    kwriteconfig6 --file "${config_dir}/kdeglobals" --group General --key accentColorFromWallpaper false
+done
+
+# Wallpaper and app-menu logo for new users: added to the end of Plasma's
+# default panel layout, the same way Bazzite adds its taskbar pins.
+LAYOUT=/usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel/contents/layout.js
+test -f "${LAYOUT}"
+# $r is a sed command, not a shell variable.
+# shellcheck disable=SC2016
+sed -i '$r /usr/share/nokaze/desktop-layout.js' "${LAYOUT}"
+
+# Login screen background (the lock screen is set by /etc/xdg/kscreenlockerrc)
+LOGIN_DEFAULTS=/usr/lib/plasmalogin/defaults.conf
+if [[ -f "${LOGIN_DEFAULTS}" ]]; then
+    sed -i -E "s#^(Image|PreviewImage)=.*#\\1=${WALLPAPER}#" "${LOGIN_DEFAULTS}"
+fi
+
+# "About this System" page
+kwriteconfig6 --file /etc/xdg/kcm-about-distrorc --group General --key LogoPath /usr/share/pixmaps/reimei-logo.png
+kwriteconfig6 --file /etc/xdg/kcm-about-distrorc --group General --key Name "${OS_NAME}"
+
+gtk-update-icon-cache -f /usr/share/icons/hicolor || :
+
+### 6. Boot logo ##############################################################
+# A Plymouth theme named "nokaze": a copy of the standard spinner theme with
+# the Reimei logo in the middle of a black screen and the spinner below it.
+# The boot screen is stored inside the initramfs, so that is rebuilt at the end.
+
+SPINNER=/usr/share/plymouth/themes/spinner
+THEME=/usr/share/plymouth/themes/nokaze
+test -f "${SPINNER}/spinner.plymouth"
+
+# Start from a full copy of the spinner theme, then put the Reimei logo back on top
+cp -R "${SPINNER}/." "${THEME}/"
+cp -f /ctx/system_files/usr/share/plymouth/themes/nokaze/watermark.png "${THEME}/watermark.png"
+mv "${THEME}/spinner.plymouth" "${THEME}/nokaze.plymouth"
+
+set_theme_key() {
+    local key="$1" value="$2" file="${THEME}/nokaze.plymouth"
+    if grep -q "^${key}=" "${file}"; then
+        sed -i "s|^${key}=.*|${key}=${value}|" "${file}"
+    else
+        sed -i "/^\\[two-step\\]/a ${key}=${value}" "${file}"
+    fi
+}
+
+set_theme_key Name "Reimei"
+set_theme_key ImageDir "${THEME}"
+set_theme_key WatermarkHorizontalAlignment .5
+set_theme_key WatermarkVerticalAlignment .45
+set_theme_key HorizontalAlignment .5
+set_theme_key VerticalAlignment .8
+set_theme_key BackgroundStartColor 0x000000
+set_theme_key BackgroundEndColor 0x000000
+
+plymouth-set-default-theme nokaze
+
+# Rebuild the initramfs with the same options Bazzite uses for its own
+for modules_dir in /usr/lib/modules/*/; do
+    kernel="$(basename "${modules_dir}")"
+    [[ -f "${modules_dir}initramfs.img" ]] || continue
+    DRACUT_NO_XATTR=1 /usr/bin/dracut \
+        --no-hostonly \
+        --kver "${kernel}" \
+        --reproducible \
+        --tmpdir /tmp \
+        --add fido2 \
+        -f "${modules_dir}initramfs.img"
+    chmod 0600 "${modules_dir}initramfs.img"
+done
+
+### 7. Setup window ###########################################################
+# nokaze-setup shows the animated setup page (system_files/usr/share/nokaze/setup)
+# the first time each user signs in. It is a small GTK window with a web view.
+
+dnf5 install -y webkitgtk6.0 python3-gobject
+
+# Bazzite opens its own welcome app (Bazzite Portal) at first sign-in. Reimei
+# Setup takes that place; the Portal stays in the app menu.
+rm -f /etc/skel/.config/autostart/bazzite-portal.desktop
+
+### 8. First-boot apps ########################################################
+
+systemctl enable nokaze-first-boot-apps.service
