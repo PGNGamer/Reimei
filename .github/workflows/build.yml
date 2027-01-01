@@ -9,8 +9,12 @@ on:
   push:
     branches:
       - main
-    paths-ignore:
+    paths-ignore:   # none of these end up inside the OS image
       - '**/README.md'
+      - 'installer/**'
+      - 'branding/**'
+      - 'tools/**'
+      - '.github/workflows/build-disk.yml'
   workflow_dispatch:
 
 env:

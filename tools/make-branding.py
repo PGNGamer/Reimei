@@ -15,6 +15,7 @@ It rewrites, under system_files/usr/share/:
     icons/hicolor/<size>/apps/reimei-logo.png   app-menu button and About page
     pixmaps/reimei-logo.png
     wallpapers/Reimei*/                    six wallpapers (list in branding/wallpapers.json)
+and, for the installer, installer/pixmaps/ (sidebar and top bar pictures).
     color-schemes/Reimei.colors
 """
 
@@ -177,6 +178,22 @@ def halo(width, height, seed):
     return Image.alpha_composite(Image.alpha_composite(picture, glow), layer).convert("RGB")
 
 
+def installer_pictures():
+    """Pictures the installer shows: a dark sidebar with the logo, and a dark top bar."""
+    target = ROOT / "installer/pixmaps"
+    save(fit(round(170 * LOGO.height / LOGO.width)), target / "sidebar-logo.png", optimize=True)   # 170 px wide
+    for name, (width, height) in (("sidebar-bg.png", (480, 1600)), ("topbar-bg.png", (2600, 140))):
+        u, v = grid(width, height)
+        image = np.array([5, 8, 13], np.float32) + np.array([8, 16, 28], np.float32) * (1 - v)[..., None]
+        if name.startswith("sidebar"):     # the beam of light, crossing the sidebar low down
+            d = (u * 0.30 + v) - 0.78
+            image += np.array(MID, np.float32) * (np.exp(-(d / 0.10) ** 2) * 0.35 + np.exp(-(d / 0.018) ** 2) * 0.30)[..., None]
+        else:                              # a soft glow toward the right of the bar
+            image += np.array(DEEP, np.float32) * (np.exp(-((u - 0.85) / 0.35) ** 2) * 0.45)[..., None]
+        image += np.random.default_rng(5).normal(0, 1.0, image.shape).astype(np.float32)
+        save(Image.fromarray(np.clip(image, 0, 255).astype(np.uint8), "RGB"), target / name, optimize=True)
+
+
 WALLPAPERS = []   # filled in as each one is written; saved to branding/wallpapers.json
 
 
@@ -244,4 +261,5 @@ if __name__ == "__main__":
     wallpaper("ReimeiHalo", "Reimei Halo", "Near black, faint logo", halo(*size, 10))
     (ROOT / "branding/wallpapers.json").write_text(json.dumps(WALLPAPERS, indent=1) + "\n")
     colour_scheme()
+    installer_pictures()
     print("Branding assets written to", SHARE)

@@ -110,7 +110,7 @@ GitHub does the building. The repository is `PGNGamer/reimei`.
 
 - **Build container image** runs after every change pushed to `main`, and once a day. It takes about a quarter of an hour. When all three jobs are green, the images are published.
 - The three images must be public, because PCs download them without a login. Check once at `github.com/PGNGamer?tab=packages`: if a package says Private, open it, go to Package settings and change its visibility to Public.
-- **Build installer ISO** is started by hand: on the Actions tab choose it, press **Run workflow**, and pick `amd-intel`, `nvidia` or `nvidia-legacy`. It takes about twenty minutes. Download the ISO from the **Artifacts** section at the bottom of that run's page (you need to be signed in to GitHub). It is a standard Fedora installer with the Reimei image packed inside, made with [build-container-installer](https://github.com/JasonN3/build-container-installer).
+- **Build installer ISO** is started by hand: on the Actions tab choose it, press **Run workflow**, and pick `amd-intel`, `nvidia` or `nvidia-legacy`. It takes about twenty minutes. Download the ISO from the **Artifacts** section at the bottom of that run's page (you need to be signed in to GitHub). It is the Fedora installer with the Reimei image packed inside, made with [build-container-installer](https://github.com/JasonN3/build-container-installer), and it carries the Reimei name in the boot menu and the Reimei name, logo and dark sidebar inside the installer. Those come from the `installer/` folder: the pictures (made by `tools/make-branding.py`), `reimei.css`, and the template that puts them in place.
 
 ## Installing it
 
@@ -146,7 +146,7 @@ Every change pushed to the `main` branch rebuilds the images, and installed PCs 
 
 - **Sign the images.** Create a key with `cosign generate-key-pair` (empty password), add the contents of `cosign.key` as a repository secret named `SIGNING_SECRET`, and commit `cosign.pub`. The build then signs every image. Never upload `cosign.key` itself.
 - **Check the licences for what is preinstalled.** Bazzite is Apache-2.0 and its name and logo belong to its project, so describe this as "based on Bazzite". Steam and the NVIDIA driver are proprietary and have their own redistribution terms. Read those, or have a lawyer read them, before shipping them on hardware you sell.
-- **Finish the look.** The boot logo, wallpaper, colours and menu logo are Reimei's. The installer screens and the boot menu background are still Bazzite's or Fedora's.
+- **Finish the look.** The boot logo, wallpapers, colours, menu logo and setup screen are Reimei's, and the installer carries the Reimei name and logo. The installer's pages themselves still have Fedora's layout and light colours, and the panel layout on the desktop is Bazzite's.
 
 ## Where this came from
 

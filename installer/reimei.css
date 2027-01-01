@@ -1,0 +1,36 @@
+/* Reimei look for the installer (Anaconda).
+ * The installer draws its sidebar in three layers, a background, a logo and a
+ * product logo, and gives the bar across the top of each settings page the
+ * name "nav-box". This file fills those in; everything else keeps the
+ * installer's own style. */
+
+@define-color product_bg_color #05080d;
+
+.logo-sidebar {
+    background-image: url('/usr/share/anaconda/pixmaps/reimei/sidebar-bg.png');
+    background-color: @product_bg_color;
+    background-repeat: no-repeat;
+}
+
+.logo {
+    background-image: url('/usr/share/anaconda/pixmaps/reimei/sidebar-logo.png');
+    background-position: 50% 28px;
+    background-repeat: no-repeat;
+    background-color: transparent;
+}
+
+.product-logo {
+    background-image: none;
+    background-color: transparent;
+}
+
+AnacondaSpokeWindow #nav-box {
+    background-color: @product_bg_color;
+    background-image: url('/usr/share/anaconda/pixmaps/reimei/topbar-bg.png');
+    background-repeat: no-repeat;
+    color: white;
+}
+
+AnacondaSpokeWindow #layout-indicator {
+    color: black;
+}

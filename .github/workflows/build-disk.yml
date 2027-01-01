@@ -2,8 +2,8 @@
 name: Build installer ISO
 
 # Run this by hand from the Actions tab after "Build container image" has finished
-# at least once. It makes an installer ISO for a USB stick: a standard Fedora
-# installer with the chosen Reimei image packed inside it.
+# at least once. It makes an installer ISO for a USB stick: the Fedora installer,
+# carrying the Reimei name, logo and colours, with the chosen Reimei image packed inside.
 
 on:
   workflow_dispatch:
@@ -37,10 +37,15 @@ jobs:
       packages: read
 
     steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
       - name: Prepare environment
         run: |
           # The registry address must be lower case
           echo "IMAGE_REPO=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "${GITHUB_ENV}"
+          # Fill the image name into the branding template (see the comments in that file)
+          sed "s/@REIMEI_IMAGE@/${IMAGE_NAME}/" installer/lorax_templates/reimei.tmpl.in > installer/lorax_templates/reimei.tmpl
 
       - name: Maximize build space
         uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
@@ -52,13 +57,17 @@ jobs:
         uses: jasonn3/build-container-installer@v1.5.0
         with:
           arch: x86_64
-          image_name: ${{ env.IMAGE_NAME }}
+          # "Reimei" here is the name the boot menu and the installer show.
+          # The image itself comes from image_src.
+          image_name: Reimei
           image_repo: ${{ env.IMAGE_REPO }}
           image_tag: ${{ env.IMAGE_TAG }}
+          image_src: docker://${{ env.IMAGE_REPO }}/${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
           image_signed: "false"
           version: ${{ env.FEDORA_VERSION }}
           variant: Kinoite
           iso_name: ${{ env.IMAGE_NAME }}-installer.iso
+          additional_templates: /github/workspace/installer/lorax_templates/reimei.tmpl
           # Lets a PC with Secure Boot switched on enrol the key Bazzite's kernel is signed with
           secure_boot_key_url: https://github.com/ublue-os/bazzite/raw/main/secure_boot.der
           enrollment_password: universalblue

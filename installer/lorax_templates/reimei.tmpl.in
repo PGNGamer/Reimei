@@ -1,0 +1,21 @@
+<%page args="root"/>
+## Reimei branding for the installer. Lorax runs this while it builds the
+## installer's own small system (the one that runs from the USB stick).
+## The ISO workflow copies this file to reimei.tmpl with @REIMEI_IMAGE@ filled in.
+
+## Logo and colours: the pictures and stylesheet, and the setting that points at them
+mkdir usr/share/anaconda/pixmaps/reimei
+runcmd cp /github/workspace/installer/pixmaps/sidebar-logo.png /github/workspace/installer/pixmaps/sidebar-bg.png /github/workspace/installer/pixmaps/topbar-bg.png /github/workspace/installer/reimei.css ${root}/usr/share/anaconda/pixmaps/reimei/
+## Fedora's own installer style is named in its profile; replace that file too so the Reimei one wins either way
+runcmd cp /github/workspace/installer/reimei.css ${root}/usr/share/anaconda/pixmaps/fedora.css
+append etc/anaconda/conf.d/reimei.conf "[User Interface]"
+append etc/anaconda/conf.d/reimei.conf "custom_stylesheet = /usr/share/anaconda/pixmaps/reimei/reimei.css"
+
+## Name: the installer reads what it is installing from its own os-release
+replace "^NAME=.*" "NAME=\"Reimei\"" usr/lib/os-release
+replace "^PRETTY_NAME=.*" "PRETTY_NAME=\"Reimei\"" usr/lib/os-release
+
+## The ISO is built under the product name "Reimei", so the step that tells the
+## installed PC where its updates come from was written with that name. Point it
+## at the real image.
+replace "/Reimei:" "/@REIMEI_IMAGE@:" usr/share/anaconda/post-scripts/install_configure_upgrades.ks
