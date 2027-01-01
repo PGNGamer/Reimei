@@ -138,13 +138,23 @@ for config_dir in /etc/xdg /usr/share/kde-settings/kde-profile/default/xdg; do
     kwriteconfig6 --file "${config_dir}/kdeglobals" --group General --key accentColorFromWallpaper false
 done
 
-# Wallpaper and app-menu logo for new users: added to the end of Plasma's
-# default panel layout, the same way Bazzite adds its taskbar pins.
+# Taskbar and wallpaper for new users. Plasma runs this file once when a user's
+# desktop is first created. Reimei's taskbar (usr/share/reimei/panel-layout.js:
+# a floating dock in the middle, a small tray at the right) takes the place of
+# the standard panel; the standard one is kept inside as a function and used if
+# Reimei's cannot be set up. The wallpaper part follows.
 LAYOUT=/usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel/contents/layout.js
 test -f "${LAYOUT}"
-# $r is a sed command, not a shell variable.
-# shellcheck disable=SC2016
-sed -i '$r /usr/share/nokaze/desktop-layout.js' "${LAYOUT}"
+{
+    echo "function reimeiStandardPanel() {"
+    cat "${LAYOUT}"
+    echo
+    echo "}"
+    cat /usr/share/reimei/panel-layout.js
+    cat /usr/share/nokaze/desktop-layout.js
+} > /tmp/reimei-layout.js
+install -m 0644 /tmp/reimei-layout.js "${LAYOUT}"
+rm -f /tmp/reimei-layout.js
 
 # Login screen background (the lock screen is set by /etc/xdg/kscreenlockerrc)
 LOGIN_DEFAULTS=/usr/lib/plasmalogin/defaults.conf
@@ -237,3 +247,73 @@ systemctl enable nokaze-first-boot-apps.service
 # All three images carry this, so a PC also follows a later change of card.
 
 systemctl enable reimei-graphics-match.timer
+
+### 11. Firefox ###############################################################
+# Firefox is part of the system itself, so it is there from the first start,
+# before anything has been downloaded, and it updates with the system.
+
+dnf5 install -y firefox
+FIREFOX_DESKTOP="$(basename "$(find /usr/share/applications -maxdepth 1 -name '*firefox*.desktop' | sort | head -n 1)")"
+test -n "${FIREFOX_DESKTOP}"
+for kind in x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml; do
+    kwriteconfig6 --file /etc/xdg/mimeapps.list --group "Default Applications" --key "${kind}" "${FIREFOX_DESKTOP}"
+done
+
+### 12. Its own OS ############################################################
+# Reimei is built on Bazzite and KDE Plasma, but should not look like either.
+# This part takes their names and welcome screens out of what a user sees.
+# What still mentions them is printed at the end, for the next round.
+
+# Links in system information point at Reimei
+sed -i \
+    -e 's|^HOME_URL=.*|HOME_URL="https://github.com/PGNGamer/Reimei"|' \
+    -e 's|^DOCUMENTATION_URL=.*|DOCUMENTATION_URL="https://github.com/PGNGamer/Reimei#readme"|' \
+    -e 's|^SUPPORT_URL=.*|SUPPORT_URL="https://github.com/PGNGamer/Reimei/issues"|' \
+    -e 's|^BUG_REPORT_URL=.*|BUG_REPORT_URL="https://github.com/PGNGamer/Reimei/issues"|' \
+    -e 's|^LOGO=.*|LOGO=reimei-logo|' \
+    /usr/lib/os-release
+
+echo "::group::Apps in the base image (file | name)"
+for entry in /usr/share/applications/*.desktop; do
+    printf '%s | %s\n' "$(basename "${entry}")" "$(grep -m 1 '^Name=' "${entry}" | cut -d= -f2-)"
+done
+echo "::endgroup::"
+
+# App-menu entries that carry Bazzite's name (its welcome app, its documentation
+# and the like). Only the menu entries go; the programs behind them stay, because
+# other parts of the system may call them.
+for entry in /usr/share/applications/*.desktop; do
+    name="$(grep -m 1 '^Name=' "${entry}" | cut -d= -f2- || :)"
+    file="$(basename "${entry}")"
+    if [[ "${name,,}" == *bazzite* || "${file,,}" == *bazzite* ]]; then
+        echo "Removing the menu entry ${file} (${name})"
+        rm -f "${entry}"
+    fi
+done
+
+# No welcome windows other than Reimei Setup
+rm -f /etc/xdg/autostart/org.kde.plasma-welcome.desktop
+find /etc/skel/.config/autostart /etc/xdg/autostart -maxdepth 1 -iname '*bazzite*' -print -delete 2>/dev/null || :
+
+# No "Plasma" start-up screen between sign-in and the desktop
+kwriteconfig6 --file /etc/xdg/ksplashrc --group KSplash --key Engine none
+kwriteconfig6 --file /etc/xdg/ksplashrc --group KSplash --key Theme None
+
+# The desktop is called Reimei where the sign-in screen lists it
+for session in /usr/share/wayland-sessions/plasma*.desktop /usr/share/xsessions/plasma*.desktop; do
+    [[ -f "${session}" ]] || continue
+    sed -i -e '/^Name\[/d' -e '/^Comment\[/d' -e 's/^Name=.*/Name=Reimei/' -e 's/^Comment=.*/Comment=The Reimei desktop/' "${session}"
+done
+
+# Bazzite's wallpapers leave the wallpaper chooser
+find /usr/share/wallpapers -mindepth 1 -maxdepth 1 -iname '*bazzite*' -print -exec rm -rf {} + 2>/dev/null || :
+
+echo "::group::Still to look at"
+echo "--- autostart"; ls /etc/xdg/autostart /etc/skel/.config/autostart 2>/dev/null || :
+echo "--- wallpapers"; ls /usr/share/wallpapers 2>/dev/null || :
+echo "--- ublue-os files"; ls /usr/share/ublue-os 2>/dev/null || :
+echo "--- profile.d"; ls /etc/profile.d 2>/dev/null || :
+echo "--- os-release"; cat /usr/lib/os-release
+echo "--- files that still mention Bazzite"
+grep -rIli bazzite /usr/share/applications /etc/xdg /etc/skel /etc/profile.d /usr/share/plasma /usr/share/ublue-os 2>/dev/null | head -n 80 || :
+echo "::endgroup::"

@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task Manager</title>
+<style>
+/* Reimei Task Manager. Same colours as Reimei Setup: blue-black with the logo's blue.
+   Layout: four live meters across the top, then one sortable list of what is running. */
+:root {
+  color-scheme: dark;
+  --ink: #070e15; --surface: #0d1822; --raised: #13222f; --line: rgba(150, 190, 230, .14);
+  --text: #eaf0f6; --muted: #8f9cac; --accent: #029fdb; --light: #68c8f0; --deep: #0778c0;
+  --warn: #f59e58; --bad: #ff7a6b;
+  --font: "Inter", "Noto Sans", "Segoe UI", system-ui, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--ink); color: var(--text); font: 14px/1.45 var(--font); display: flex; flex-direction: column; -webkit-user-select: none; user-select: none; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.meters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 16px 16px 12px; }
+.meter { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px 0; overflow: hidden; min-width: 0; }
+.meter h2 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.meter .value { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; }
+.meter .value small { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 4px; }
+.meter .detail { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.45em; }
+.meter canvas { display: block; width: calc(100% + 32px); height: 46px; margin: 6px -16px 0; }
+
+.bar { display: flex; gap: 12px; align-items: center; padding: 4px 16px 12px; }
+.bar input[type=search] { flex: 1; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; -webkit-user-select: text; user-select: text; }
+.bar label { display: flex; gap: 8px; align-items: center; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.bar input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
+.btn { border: 1px solid var(--line); background: var(--raised); border-radius: 10px; padding: 9px 16px; cursor: pointer; white-space: nowrap; transition: background .15s, opacity .15s; }
+.btn:hover { background: #1a2e3f; }
+.btn[disabled] { opacity: .4; pointer-events: none; }
+.btn.danger { border-color: rgba(255, 122, 107, .5); color: #ffd2cc; }
+
+.list { flex: 1; min-height: 0; overflow: auto; margin: 0 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+thead th { position: sticky; top: 0; background: var(--raised); text-align: left; font-weight: 600; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 0; z-index: 1; }
+thead button { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 10px 14px; cursor: pointer; }
+thead th.num button { text-align: right; }
+thead th[aria-sort] button::after { content: " ▾"; color: var(--light); }
+thead th[aria-sort=ascending] button::after { content: " ▴"; }
+tbody tr { border-top: 1px solid var(--line); cursor: default; }
+tbody tr:hover { background: rgba(104, 200, 240, .05); }
+tbody tr[aria-selected=true] { background: rgba(2, 159, 219, .18); }
+td { padding: 9px 14px; white-space: nowrap; }
+td.name { max-width: 0; width: 60%; overflow: hidden; text-overflow: ellipsis; }
+td.name .count { color: var(--muted); margin-left: 8px; font-size: 12.5px; }
+td.num { text-align: right; }
+td .heat { display: inline-block; min-width: 64px; padding: 2px 8px; border-radius: 6px; text-align: right; }
+.empty { padding: 28px; text-align: center; color: var(--muted); }
+
+.foot { display: flex; gap: 12px; align-items: center; padding: 12px 16px 16px; }
+.foot .status { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 720px) { .meters { grid-template-columns: 1fr 1fr; } .bar label span { display: none; } }
+</style>
+</head>
+<body>
+  <section class="meters" aria-label="System use">
+    <div class="meter"><h2>Processor</h2><div class="value" id="cpu-v">0<small>%</small></div><div class="detail" id="cpu-d"> </div><canvas id="cpu-c"></canvas></div>
+    <div class="meter"><h2>Memory</h2><div class="value" id="mem-v">0<small>GB</small></div><div class="detail" id="mem-d"> </div><canvas id="mem-c"></canvas></div>
+    <div class="meter"><h2>Graphics</h2><div class="value" id="gpu-v">–</div><div class="detail" id="gpu-d"> </div><canvas id="gpu-c"></canvas></div>
+    <div class="meter"><h2>Network</h2><div class="value" id="net-v">0<small>KB/s</small></div><div class="detail" id="net-d"> </div><canvas id="net-c"></canvas></div>
+  </section>
+
+  <div class="bar">
+    <input type="search" id="search" placeholder="Find a running app" aria-label="Find a running app">
+    <label><input type="checkbox" id="system"><span>Show system tasks</span></label>
+  </div>
+
+  <div class="list">
+    <table>
+      <thead><tr>
+        <th data-key="name"><button type="button">Name</button></th>
+        <th class="num" data-key="cpu" aria-sort="descending"><button type="button">Processor</button></th>
+        <th class="num" data-key="memory"><button type="button">Memory</button></th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="empty" id="empty" hidden>Nothing matches.</div>
+  </div>
+
+  <div class="foot">
+    <div class="status" id="status" role="status"> </div>
+    <button type="button" class="btn" id="force" disabled title="For a task that does not close when asked">Force end</button>
+    <button type="button" class="btn danger" id="end" disabled>End task</button>
+  </div>
+
+<script>
+// The window (reimei-task-manager) answers "sample" with a reading and "end" with what it ended.
+// Opened in a browser instead, the page shows example numbers so the design can be seen.
+const host = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.reimei;
+const $ = id => document.getElementById(id);
+const history = { cpu: [], mem: [], gpu: [], net: [] };
+const KEEP = 60;
+let groups = [], selected = null, sortKey = "cpu", sortDown = true, lastSample = null;
+
+const size = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.round(b / 1e6) + " MB";
+const rate = b => b >= 1e6 ? [(b / 1e6).toFixed(1), "MB/s"] : [Math.round(b / 1e3), "KB/s"];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function spark(canvas, values, max) {
+  const r = Math.min(devicePixelRatio || 1, 2), w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * r) { canvas.width = w * r; canvas.height = h * r; }
+  const x = canvas.getContext("2d");
+  x.setTransform(r, 0, 0, r, 0, 0); x.clearRect(0, 0, w, h);
+  if (values.length < 2) return;
+  const top = Math.max(max || 0, ...values, 1e-9), stepX = w / (KEEP - 1), x0 = w - (values.length - 1) * stepX;
+  x.beginPath();
+  values.forEach((v, i) => { const px = x0 + i * stepX, py = h - 2 - (v / top) * (h - 6); i ? x.lineTo(px, py) : x.moveTo(px, py); });
+  x.strokeStyle = "#68c8f0"; x.lineWidth = 1.6; x.lineJoin = "round"; x.stroke();
+  x.lineTo(w, h); x.lineTo(x0, h); x.closePath();
+  const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, "rgba(2,159,219,.38)"); g.addColorStop(1, "rgba(2,159,219,0)");
+  x.fillStyle = g; x.fill();
+}
+const push = (key, v) => { history[key].push(v); if (history[key].length > KEEP) history[key].shift(); };
+
+function showMeters(s) {
+  $("cpu-v").innerHTML = Math.round(s.cpu) + "<small>%</small>";
+  $("cpu-d").textContent = s.cores + " threads";
+  push("cpu", s.cpu); spark($("cpu-c"), history.cpu, 100);
+
+  const m = s.memory, part = m.total ? 100 * m.used / m.total : 0;
+  $("mem-v").innerHTML = (m.used / 1e9).toFixed(1) + "<small>GB</small>";
+  $("mem-d").textContent = "of " + size(m.total) + (m.swap_used > 5e7 ? " · " + size(m.swap_used) + " swapped" : "");
+  push("mem", part); spark($("mem-c"), history.mem, 100);
+
+  const g = s.graphics && s.graphics[0];
+  if (g) {
+    $("gpu-v").innerHTML = Math.round(g.percent) + "<small>%</small>";
+    $("gpu-d").textContent = g.name + (g.memory_total ? " · " + size(g.memory_used) + " of " + size(g.memory_total) : "");
+    push("gpu", g.percent); spark($("gpu-c"), history.gpu, 100);
+  } else { $("gpu-v").textContent = "–"; $("gpu-d").textContent = "No reading for this card"; }
+
+  const [dv, du] = rate(s.network.down), [uv, uu] = rate(s.network.up);
+  $("net-v").innerHTML = dv + "<small>" + du + "</small>";
+  $("net-d").textContent = "down · " + uv + " " + uu + " up";
+  push("net", s.network.down); spark($("net-c"), history.net);
+}
+
+// tasks with the same name are one row; ending the row ends them all
+function group(tasks, withSystem) {
+  const map = new Map();
+  for (const t of tasks) {
+    if (!t.mine && !withSystem) continue;
+    const key = (t.mine ? "u:" : "s:") + t.name;
+    let g = map.get(key);
+    if (!g) map.set(key, g = { key, name: t.name, mine: t.mine, cpu: 0, memory: 0, ids: [] });
+    g.cpu += t.cpu; g.memory += t.memory; g.ids.push([t.pid, t.started]);
+  }
+  return [...map.values()];
+}
+
+function showRows() {
+  const find = $("search").value.trim().toLowerCase();
+  let list = groups.filter(g => !find || g.name.toLowerCase().includes(find));
+  list.sort((a, b) => {
+    const d = sortKey === "name" ? a.name.localeCompare(b.name) : a[sortKey] - b[sortKey];
+    return (sortDown ? -d : d) || a.name.localeCompare(b.name);
+  });
+  const heat = (v, full) => "rgba(2,159,219," + Math.min(.55, .55 * v / full).toFixed(3) + ")";
+  const memTotal = lastSample ? lastSample.memory.total : 1;
+  $("rows").innerHTML = list.map(g =>
+    `<tr data-key="${esc(g.key)}" aria-selected="${g.key === selected}" tabindex="0">` +
+    `<td class="name">${esc(g.name)}${g.ids.length > 1 ? `<span class="count">${g.ids.length}</span>` : ""}${g.mine ? "" : `<span class="count">system</span>`}</td>` +
+    `<td class="num"><span class="heat" style="background:${heat(g.cpu, 50)}">${g.cpu.toFixed(1)} %</span></td>` +
+    `<td class="num"><span class="heat" style="background:${heat(g.memory, memTotal * .4)}">${size(g.memory)}</span></td></tr>`).join("");
+  $("empty").hidden = list.length > 0;
+  const chosen = groups.find(g => g.key === selected);
+  if (!chosen) selected = null;
+  $("end").disabled = $("force").disabled = !(chosen && chosen.mine);
+  if (chosen && !chosen.mine) $("status").textContent = "System tasks cannot be ended from here.";
+}
+
+function receive(kind, data) {
+  if (kind === "sample") {
+    lastSample = data; showMeters(data);
+    groups = group(data.tasks, $("system").checked); showRows();
+  } else if (kind === "ended") {
+    const n = data.ended.length, r = data.refused.length;
+    $("status").textContent = n ? (n === 1 ? "Asked 1 task to end." : "Asked " + n + " tasks to end.") + (r ? " " + r + " could not be ended." : "")
+                                : "That task could not be ended. It may have closed already.";
+    ask();
+  }
+}
+window.ReimeiTasks = { receive };
+
+function select(key) { selected = key; $("status").textContent = " "; showRows(); }
+$("rows").addEventListener("click", e => { const tr = e.target.closest("tr"); if (tr) select(tr.dataset.key); });
+$("rows").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { const tr = e.target.closest("tr"); if (tr) { select(tr.dataset.key); e.preventDefault(); } } });
+document.querySelectorAll("thead th").forEach(th => th.querySelector("button").addEventListener("click", () => {
+  const key = th.dataset.key;
+  if (sortKey === key) sortDown = !sortDown; else { sortKey = key; sortDown = key !== "name"; }
+  document.querySelectorAll("thead th").forEach(o => o.removeAttribute("aria-sort"));
+  th.setAttribute("aria-sort", sortDown ? "descending" : "ascending");
+  showRows();
+}));
+$("search").addEventListener("input", showRows);
+$("system").addEventListener("change", () => { if (lastSample) { groups = group(lastSample.tasks, $("system").checked); showRows(); } });
+function end(force) {
+  const g = groups.find(x => x.key === selected);
+  if (!g || !g.mine) return;
+  $("status").textContent = (force ? "Forcing " : "Ending ") + g.name + "…";
+  if (host) host.postMessage(JSON.stringify({ action: "end", tasks: g.ids, force }));
+  else { demoTasks = demoTasks.filter(t => t.name !== g.name); receive("ended", { ended: g.ids.map(i => i[0]), refused: [] }); }
+}
+$("end").addEventListener("click", () => end(false));
+$("force").addEventListener("click", () => end(true));
+
+// ---- example numbers, when there is no window behind the page ----
+let demoTasks = [["steam", 3.1, 412], ["Game.exe", 38.4, 5300], ["firefox", 6.2, 1480], ["firefox", 1.1, 420], ["heroic", .4, 310], ["plasmashell", 1.2, 520], ["kwin_wayland", 2.3, 290], ["dolphin", 0, 140], ["reimei-task-manager", .8, 180]]
+  .map((t, i) => ({ pid: 2000 + i, started: String(100 + i), name: t[0], mine: true, cpu: t[1], memory: t[2] * 1e6 }))
+  .concat([["systemd", 0, 18], ["NetworkManager", .1, 22], ["pipewire", .3, 30]].map((t, i) => ({ pid: 1 + i * 7, started: "1", name: t[0], mine: false, cpu: t[1], memory: t[2] * 1e6 })));
+function demoSample() {
+  const wob = n => Math.max(0, n * (.85 + Math.random() * .3));
+  const tasks = demoTasks.map(t => ({ ...t, cpu: +wob(t.cpu).toFixed(1) }));
+  return { cpu: Math.min(100, tasks.reduce((a, t) => a + t.cpu, 0)), cores: 8, memory: { total: 16e9, used: tasks.reduce((a, t) => a + t.memory, 0) + 1.4e9, swap_total: 8e9, swap_used: 0 },
+           network: { down: wob(2.4e6), up: wob(1.8e5) }, graphics: [{ name: "GeForce GTX 960M", percent: wob(71), memory_used: 2.9e9, memory_total: 4e9 }], tasks };
+}
+function ask() { if (host) host.postMessage(JSON.stringify({ action: "sample" })); else receive("sample", demoSample()); }
+ask(); setTimeout(ask, 600); setInterval(ask, 2000);
+</script>
+</body>
+</html>

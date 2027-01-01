@@ -1,0 +1,228 @@
+#!/usr/bin/python3
+"""Reimei Task Manager: what is running, what it uses, and a way to end it.
+
+A small GTK window with a web view, like Reimei Setup. This file reads the
+numbers (from /proc and /sys) and ends tasks; the page in
+/usr/share/reimei/task-manager draws them.
+
+    reimei-task-manager            open the window
+    reimei-task-manager --sample   print one reading as JSON and exit (for testing)
+"""
+import glob
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+PAGE = "/usr/share/reimei/task-manager/index.html"
+TICKS = os.sysconf("SC_CLK_TCK")
+PAGE_BYTES = os.sysconf("SC_PAGE_SIZE")
+
+
+def read(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def task_name(comm, cmdline):
+    """A readable name: the program's file name; for a Windows game, its .exe."""
+    first = cmdline.split("\0", 1)[0].strip()
+    if first:
+        base = first.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+        if base.lower().endswith(".exe") or base.startswith(comm[:14]):
+            return base
+    return comm
+
+
+class Sampler:
+    """Each call to sample() gives use since the call before."""
+
+    def __init__(self, proc="/proc", sysfs="/sys", run=subprocess.run):
+        self.proc, self.sysfs, self.run = proc, sysfs, run
+        self.last_time = None
+        self.last_cpu = None
+        self.last_ticks = {}
+        self.last_net = None
+        self.cores = os.cpu_count() or 1
+        self.nvidia = shutil.which("nvidia-smi")
+
+    def _cpu(self):
+        fields = read(f"{self.proc}/stat").split("\n", 1)[0].split()[1:]
+        numbers = [int(x) for x in fields[:8]] if len(fields) >= 8 else [0] * 8
+        idle, total = numbers[3] + numbers[4], sum(numbers)
+        percent = 0.0
+        if self.last_cpu and total > self.last_cpu[1]:
+            percent = 100.0 * (1 - (idle - self.last_cpu[0]) / (total - self.last_cpu[1]))
+        self.last_cpu = (idle, total)
+        return max(0.0, min(100.0, percent))
+
+    def _memory(self):
+        values = {}
+        for line in read(f"{self.proc}/meminfo").splitlines():
+            key, _, rest = line.partition(":")
+            if key in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
+                values[key] = int(rest.split()[0]) * 1024
+        total = values.get("MemTotal", 0)
+        return {"total": total, "used": total - values.get("MemAvailable", 0),
+                "swap_total": values.get("SwapTotal", 0), "swap_used": values.get("SwapTotal", 0) - values.get("SwapFree", 0)}
+
+    def _network(self, elapsed):
+        down = up = 0
+        for line in read(f"{self.proc}/net/dev").splitlines()[2:]:
+            name, _, rest = line.partition(":")
+            parts = rest.split()
+            if name.strip() == "lo" or len(parts) < 9:
+                continue
+            down += int(parts[0])
+            up += int(parts[8])
+        rate = {"down": 0.0, "up": 0.0}
+        if self.last_net and elapsed > 0:
+            rate = {"down": max(0.0, (down - self.last_net[0]) / elapsed), "up": max(0.0, (up - self.last_net[1]) / elapsed)}
+        self.last_net = (down, up)
+        return rate
+
+    def _graphics(self):
+        cards = []
+        if self.nvidia:
+            try:
+                out = self.run([self.nvidia, "--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
+                               capture_output=True, text=True, timeout=3).stdout
+                for line in out.strip().splitlines():
+                    name, use, used, total = [x.strip() for x in line.split(",")]
+                    cards.append({"name": name, "percent": float(use), "memory_used": int(float(used)) * 1024**2, "memory_total": int(float(total)) * 1024**2})
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+        for path in sorted(glob.glob(f"{self.sysfs}/class/drm/card[0-9]/device/gpu_busy_percent")):
+            try:
+                device = os.path.dirname(path)
+                used, total = read(f"{device}/mem_info_vram_used").strip(), read(f"{device}/mem_info_vram_total").strip()
+                cards.append({"name": "Graphics card", "percent": float(read(path).strip()),
+                              "memory_used": int(used) if used else 0, "memory_total": int(total) if total else 0})
+            except ValueError:
+                pass
+        return cards
+
+    def _tasks(self, elapsed):
+        me, tasks, ticks_now = os.getuid(), [], {}
+        for entry in os.listdir(self.proc):
+            if not entry.isdigit():
+                continue
+            base = f"{self.proc}/{entry}"
+            stat = read(f"{base}/stat")
+            close = stat.rfind(")")
+            if close < 0:
+                continue
+            comm = stat[stat.find("(") + 1:close]
+            rest = stat[close + 2:].split()
+            if len(rest) < 20:
+                continue
+            try:
+                owner = os.stat(base).st_uid
+            except OSError:
+                continue
+            ticks, started = int(rest[11]) + int(rest[12]), rest[19]
+            key = f"{entry}:{started}"
+            ticks_now[key] = ticks
+            percent = 0.0
+            if key in self.last_ticks and elapsed > 0:
+                percent = 100.0 * (ticks - self.last_ticks[key]) / TICKS / elapsed / self.cores
+            statm = read(f"{base}/statm").split()
+            memory = int(statm[1]) * PAGE_BYTES if len(statm) > 1 else 0
+            cmdline = read(f"{base}/cmdline")
+            if not cmdline and memory == 0:
+                continue  # kernel threads
+            tasks.append({"pid": int(entry), "started": started, "name": task_name(comm, cmdline), "mine": owner == me,
+                          "cpu": round(max(0.0, percent), 1), "memory": memory})
+        self.last_ticks = ticks_now
+        return tasks
+
+    def sample(self):
+        now = time.monotonic()
+        elapsed = now - self.last_time if self.last_time else 0.0
+        self.last_time = now
+        return {"cpu": round(self._cpu(), 1), "cores": self.cores, "memory": self._memory(), "network": self._network(elapsed),
+                "graphics": self._graphics(), "tasks": self._tasks(elapsed)}
+
+
+def end_tasks(items, force, proc="/proc", kill=os.kill):
+    """Ends the given [pid, started] pairs. Only this user's tasks, never this
+    window, and only if the pid still is the task the page showed."""
+    ended, refused = [], []
+    for item in items if isinstance(items, list) else []:
+        try:
+            pid, started = int(item[0]), str(item[1])
+            stat = read(f"{proc}/{pid}/stat")
+            rest = stat[stat.rfind(")") + 2:].split()
+            if pid <= 1 or pid == os.getpid() or len(rest) < 20 or rest[19] != started or os.stat(f"{proc}/{pid}").st_uid != os.getuid():
+                refused.append(pid)
+                continue
+            kill(pid, signal.SIGKILL if force else signal.SIGTERM)
+            ended.append(pid)
+        except (OSError, ValueError, IndexError, TypeError):
+            refused.append(item[0] if isinstance(item, list) and item else None)
+    return {"ended": ended, "refused": refused}
+
+
+def main(argv):
+    sampler = Sampler()
+    if "--sample" in argv:
+        sampler.sample()
+        time.sleep(0.5)
+        print(json.dumps(sampler.sample()))
+        return 0
+
+    # WebKit's default renderer draws incorrectly with some NVIDIA drivers
+    os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("WebKit", "6.0")
+    from gi.repository import GLib, Gtk, WebKit
+
+    app = Gtk.Application(application_id="org.reimei.TaskManager")
+    state = {}
+
+    def send(kind, data):
+        script = f"window.ReimeiTasks && window.ReimeiTasks.receive({json.dumps(kind)}, {json.dumps(data)})"
+        state["view"].evaluate_javascript(script, -1, None, None, None, None)
+
+    def on_message(_manager, value):
+        try:
+            message = json.loads(value.to_string())
+        except (ValueError, AttributeError):
+            return
+        if not isinstance(message, dict):
+            return
+        if message.get("action") == "sample":
+            send("sample", sampler.sample())
+        elif message.get("action") == "end":
+            send("ended", end_tasks(message.get("tasks"), message.get("force") is True))
+
+    def on_activate(_app):
+        if state.get("window"):
+            state["window"].present()
+            return
+        manager = WebKit.UserContentManager()
+        manager.connect("script-message-received::reimei", on_message)
+        manager.register_script_message_handler("reimei", None)
+        view = WebKit.WebView(user_content_manager=manager)
+        view.get_settings().set_enable_developer_extras(False)
+        view.load_uri("file://" + PAGE)
+        window = Gtk.ApplicationWindow(application=app, title="Task Manager")
+        window.set_default_size(1040, 720)
+        window.set_icon_name("reimei-logo")
+        window.set_child(view)
+        state["view"], state["window"] = view, window
+        window.present()
+
+    app.connect("activate", on_activate)
+    return app.run([argv[0]])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

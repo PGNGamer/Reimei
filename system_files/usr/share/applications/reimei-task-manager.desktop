@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Task Manager
+GenericName=Running apps and system use
+Comment=See what is running and what it uses, and end tasks that hang
+Exec=reimei-task-manager
+Icon=reimei-logo
+Categories=System;Monitor;
+Keywords=task;manager;process;cpu;memory;kill;end;
+StartupNotify=true
+X-KDE-Shortcuts=Ctrl+Shift+Esc

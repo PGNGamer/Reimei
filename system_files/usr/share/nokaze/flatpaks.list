@@ -10,8 +10,7 @@ org.prismlauncher.PrismLauncher
 com.vysp3r.ProtonPlus
 com.github.Matoking.protontricks
 
-# Everyday apps (the same ones the official Bazzite installer adds)
-org.mozilla.firefox
+# Everyday apps (Firefox is not here: it is built into the OS)
 org.kde.gwenview
 org.kde.okular
 org.kde.kcalc
