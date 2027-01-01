@@ -19,6 +19,10 @@ if awk -F: '$3 >= 1000 && $3 < 60000 { found = 1 } END { exit !found }' /etc/pas
     exit 0
 fi
 
+# For looking into a first start that gave way to the standard setup:
+#   journalctl -u reimei-first-start
+echo "reimei-first-start: starting on $(tty 2>/dev/null || echo 'no tty'); session ${XDG_SESSION_ID:-none}; runtime dir ${XDG_RUNTIME_DIR:-none}; cage: $(command -v cage || echo missing); chvt: $(command -v chvt || echo missing)"
+
 export XDG_SESSION_TYPE=wayland
 export GDK_BACKEND=wayland
 export WLR_LIBINPUT_NO_DEVICES=1
@@ -26,7 +30,7 @@ export WLR_LIBINPUT_NO_DEVICES=1
 # Bring this service's screen to the front, the way a sign-in screen does
 chvt 7 2>/dev/null || echo "reimei-first-start: could not switch to screen 7"
 
-cage -s -- /usr/libexec/reimei-first-start &
+cage -s -- /usr/libexec/reimei-first-start 2>&1 &
 pid=$!
 
 # If the first screen has not appeared within a minute, give up
