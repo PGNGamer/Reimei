@@ -46,6 +46,11 @@ wait "${pid}" 2>/dev/null
 if [[ -s "${RUN}/created" ]]; then
     touch "${DONE}" /etc/plasma-setup-done
     echo "reimei-first-start: account created"
+    if [[ -e "${RUN}/restart" ]]; then
+        echo "reimei-first-start: restarting to switch to the downloaded update or driver"
+        systemctl --no-wall reboot
+        sleep 60
+    fi
     exit 0
 fi
 echo "reimei-first-start: no account created; the standard setup follows"

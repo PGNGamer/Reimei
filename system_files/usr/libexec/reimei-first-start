@@ -2,7 +2,8 @@
 """Reimei first start: the screens a new PC shows before anyone can sign in.
 
 Like Windows' first-start setup: connect to Wi-Fi (optional), pick the time
-zone, and create the first account. It runs once, as root, full screen, from
+zone, create the first account, then (when online) fetch system updates and
+the graphics driver this PC needs. It runs once, as root, full screen, from
 reimei-first-start.service. When the account exists it exits 0 and the sign-in
 screen appears. If it cannot run, or "Use the standard setup" is chosen, it
 exits without creating anything and KDE's own first-start setup takes over, so
@@ -21,7 +22,7 @@ from pathlib import Path
 
 PAGE = Path("/usr/share/reimei/first-start/index.html")
 RUN_DIR = Path(os.environ.get("REIMEI_FIRST_START_DIR", "/run/reimei-first-start"))
-READY, CREATED = RUN_DIR / "ready", RUN_DIR / "created"
+READY, CREATED, RESTART = RUN_DIR / "ready", RUN_DIR / "created", RUN_DIR / "restart"
 USERNAME = re.compile(r"^[a-z_][a-z0-9_-]{0,30}$")
 RESERVED = {"root", "admin", "administrator", "wheel", "daemon", "bin", "sys", "nobody", "plasma-setup", "sddm", "plasmalogin", "gdm", "reimei"}
 
@@ -133,11 +134,59 @@ def create_account(full, user, password, zone, run=run):
     return ""
 
 
+def update_staged(run=run):
+    """True when a new system version (an update, or the image with this PC's
+    graphics driver) is downloaded and waits for a restart."""
+    code, out, _ = run(["bootc", "status", "--format=json"], timeout=60)
+    try:
+        return code == 0 and json.loads(out)["status"].get("staged") is not None
+    except (ValueError, KeyError, AttributeError, TypeError):
+        return False
+
+
+class Updater:
+    """Right after the account is made, while the PC is online: fetch the image
+    with the right graphics driver if this PC needs another one, otherwise any
+    system update. Both only download; a restart switches to them."""
+
+    def __init__(self, emit, run=run, popen=subprocess.Popen):
+        self.emit, self.run, self.popen = emit, run, popen
+        self.process, self.stopped, self.started = None, False, False
+
+    def _stream(self, command, phase):
+        try:
+            self.process = self.popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        except OSError:
+            return 1
+        for line in self.process.stdout:
+            line = line.replace("\r", " ").strip()
+            if line:
+                self.emit({"type": "update", "phase": phase, "detail": line[-160:]})
+        return self.process.wait()
+
+    def work(self):
+        self.emit({"type": "update", "phase": "drivers", "detail": "Looking at this PC's graphics card"})
+        code = self._stream(["/usr/libexec/reimei-graphics-match"], "drivers")
+        if not self.stopped and not update_staged(self.run):
+            self.emit({"type": "update", "phase": "updates", "detail": "Checking for updates"})
+            code = self._stream(["bootc", "upgrade"], "updates")
+        restart = update_staged(self.run)
+        self.emit({"type": "update", "phase": "done", "restart": restart, "stopped": self.stopped,
+                   "problem": "" if code == 0 or restart or self.stopped else "The check could not finish. Reimei tries again by itself later."})
+
+    def stop(self):
+        self.stopped = True
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+
+
 class FirstStart:
     def __init__(self, emit, finish, run=run, background=None):
         self.emit, self.finish, self.run = emit, finish, run
         self.background = background or (lambda work: threading.Thread(target=work, daemon=True).start())
         self.created = False
+        self.updater = Updater(emit, run)
+        self.restart = False
 
     def handle(self, text):
         try:
@@ -165,7 +214,15 @@ class FirstStart:
             RUN_DIR.mkdir(parents=True, exist_ok=True)
             CREATED.write_text(user + "\n")
             self.emit({"type": "created", "ok": True, "user": user})
+        elif action == "update" and self.created and not self.updater.started:
+            self.updater.started = True
+            self.background(self.updater.work)
+        elif action == "skip_update":
+            self.updater.stop()
         elif action == "finish" and self.created:
+            # a downloaded update or driver takes effect at a restart; the start script does it
+            if message.get("restart") is True and update_staged(self.run):
+                RESTART.write_text("restart\n")
             self.finish(0)
         elif action == "standard" and not self.created:
             self.finish(3)

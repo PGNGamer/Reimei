@@ -52,6 +52,11 @@ input[type=text], input[type=password], select { background: var(--surface); bor
 .net[aria-pressed=true] { border-color: var(--accent); background: #10293a; }
 .net small { color: var(--muted); white-space: nowrap; }
 .net b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.working { display: flex; align-items: center; gap: 14px; font-weight: 600; }
+.spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--light); animation: spin 1s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+.small { font-size: 13.5px; min-height: 1.5em; overflow-wrap: anywhere; }
 .pill { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 13.5px; border: 1px solid var(--line); color: var(--muted); }
 .pill.ok { color: var(--ok); border-color: rgba(70, 211, 154, .5); }
 @media (max-width: 760px) { body { grid-template-columns: 1fr; } aside { display: none; } .two { grid-template-columns: 1fr; } }
@@ -67,6 +72,7 @@ input[type=text], input[type=password], select { background: var(--surface); bor
     <li>Welcome</li>
     <li>Internet</li>
     <li>Your account</li>
+    <li>Updates and drivers</li>
     <li>Ready</li>
   </ol>
   <p class="foot muted" id="preview-note" hidden>Preview. Nothing on this device is changed.</p>
@@ -113,6 +119,14 @@ input[type=text], input[type=password], select { background: var(--surface); bor
       <button class="btn ghost" type="button" data-back>Back</button>
       <button class="btn" type="button" id="create">Create account</button>
     </div>
+  </section>
+
+  <section aria-labelledby="hu">
+    <h1 id="hu">Getting this PC up to date</h1>
+    <p class="muted">Reimei is checking for the graphics driver this PC needs and for system updates, and downloads what it finds. A driver can be a few gigabytes, so this can take a while.</p>
+    <p class="working"><span class="spin" aria-hidden="true"></span><span id="up-phase">Starting…</span></p>
+    <p class="muted small" id="up-detail" role="status"> </p>
+    <div class="row"><button class="btn ghost" type="button" id="up-skip">Do this later</button></div>
   </section>
 
   <section aria-labelledby="h3">
@@ -185,7 +199,7 @@ $("create").addEventListener("click", () => {
   send("create", { answers: { name: $("name").value, user: $("user").value, password: $("password").value, again: $("again").value, zone: $("zone").value } });
 });
 $("again").addEventListener("keydown", e => { if (e.key === "Enter") $("create").click(); });
-$("finish").addEventListener("click", () => send("finish"));
+$("finish").addEventListener("click", () => send("finish", { restart: restartAtEnd }));
 
 function receive(msg) {
   if (!msg) return;
@@ -201,19 +215,48 @@ function receive(msg) {
     if (!msg.problem) { $("wifi-pass").value = ""; $("wifi-pass-row").hidden = true; send("networks"); }
   } else if (msg.type === "created") {
     busy = false; $("create").disabled = false;
-    if (msg.ok) { $("password").value = $("again").value = ""; go(3); setTimeout(() => send("finish"), 6000); }
+    if (msg.ok) {
+      $("password").value = $("again").value = "";
+      if (isOnline) { go(3); send("update"); }
+      else ready(false, "Your account is ready. This PC is not online, so Reimei will look for its graphics driver and updates by itself once it is. Next comes the sign-in screen.");
+    }
     else $("acct-problem").textContent = msg.problem || "The account could not be created.";
+  } else if (msg.type === "update") {
+    if (msg.phase === "done") {
+      if (msg.restart) ready(true, "Your account is ready, and the new system version is downloaded. The PC restarts once to switch to it, then shows the sign-in screen.");
+      else ready(false, msg.stopped ? "Your account is ready. Reimei will finish getting drivers and updates by itself later. Next comes the sign-in screen."
+                 : msg.problem ? "Your account is ready. " + msg.problem + " Next comes the sign-in screen."
+                 : "Your account is ready and this PC is up to date. Next comes the sign-in screen; after you sign in, Reimei Setup helps you pick a wallpaper, colours and apps.");
+    } else {
+      $("up-phase").textContent = msg.phase === "drivers" ? "Checking the graphics driver" : "Checking for system updates";
+      $("up-detail").textContent = msg.detail || " ";
+    }
   }
 }
+let restartAtEnd = false;
+function ready(restart, text) {
+  restartAtEnd = restart;
+  $("done-text").textContent = text;
+  $("finish").textContent = restart ? "Restart now" : "Go to sign-in";
+  go(4);
+  setTimeout(() => send("finish", { restart: restartAtEnd }), restart ? 10000 : 6000);
+}
+$("up-skip").addEventListener("click", () => { $("up-skip").disabled = true; $("up-phase").textContent = "Stopping…"; send("skip_update"); });
 window.ReimeiFirstStart = { receive };
 
 // ---- preview only ----
+let previewTimer = 0;
 function preview(action, data) {
   $("preview-note").hidden = false;
   if (action === "ready") receive({ type: "state", zones: ["America/Los_Angeles", "America/New_York", "Europe/London", "Asia/Tokyo"], online: false });
   else if (action === "networks") setTimeout(() => receive({ type: "networks", online: isOnline, networks: [{ name: "Home network", signal: 82, locked: true, connected: isOnline }, { name: "Cafe", signal: 48, locked: false, connected: false }] }), 300);
   else if (action === "connect") setTimeout(() => receive({ type: "connected", problem: data.password === "wrong" ? "The password was not accepted. Check it and try again." : "", online: data.password !== "wrong" }), 700);
   else if (action === "create") setTimeout(() => receive(data.answers.password.length < 4 ? { type: "created", ok: false, problem: "Choose a password of at least 4 characters." } : data.answers.password !== data.answers.again ? { type: "created", ok: false, problem: "The two passwords are not the same." } : { type: "created", ok: true, user: data.answers.user }), 500);
+  else if (action === "update") {
+    ["Looking at this PC's graphics card", "Downloading reimei-nvidia-legacy: layer 4 of 31", "Downloading reimei-nvidia-legacy: layer 22 of 31"].forEach((detail, i) => setTimeout(() => receive({ type: "update", phase: "drivers", detail }), 800 * (i + 1)));
+    previewTimer = setTimeout(() => receive({ type: "update", phase: "done", restart: true, stopped: false, problem: "" }), 3600);
+  }
+  else if (action === "skip_update") { clearTimeout(previewTimer); receive({ type: "update", phase: "done", restart: false, stopped: true, problem: "" }); }
   else if (action === "standard") $("standard").textContent = "In this preview there is no standard setup to open.";
   else if (action === "finish") $("done-text").textContent = "This is a preview, so nothing was created. On a new PC the sign-in screen comes next.";
 }

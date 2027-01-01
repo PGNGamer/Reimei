@@ -13,8 +13,9 @@ Conflicts=getty@tty1.service
 Type=oneshot
 ExecStartPre=-/usr/bin/plymouth quit
 ExecStart=/usr/libexec/reimei-first-start-session
-# Someone may take their time; but a stuck screen must not block the PC for ever
-TimeoutStartSec=45min
+# Someone may take their time, and a driver download can be several gigabytes;
+# but a stuck screen must not block the PC for ever
+TimeoutStartSec=3h
 User=root
 PAMName=reimei-first-start
 TTYPath=/dev/tty1
