@@ -36,7 +36,7 @@ GE_REPO="https://github.com/GloriousEggroll/proton-ge-custom"
 # Newest releases first. A release can exist for a while before its files are
 # uploaded, and the file names have changed between versions, so this reads each
 # release's own file list and takes the first release that has a download.
-GE_TAGS="$(curl -fsSL --retry 3 "${GE_REPO}/releases.atom" | grep -oE 'releases/tag/GE-Proton[0-9]+-[0-9]+' | sed 's|.*/||' | awk '!seen[$0]++' | head -n 6)"
+GE_TAGS="$(curl -fsSL --retry 3 "${GE_REPO}/releases.atom" | grep -oE 'releases/tag/GE-Proton[0-9]+-[0-9]+' | sed 's|.*/||' | awk '!seen[$0]++ && ++count <= 6')"
 if [[ -z "${GE_TAGS}" ]]; then
     echo "Could not read the list of GE-Proton releases" >&2
     exit 1
@@ -49,13 +49,13 @@ for tag in ${GE_TAGS}; do
     echo "GE-Proton ${tag} files: ${files//$'\n'/ }"
     archives="$(grep -E '\.tar\.(gz|xz|zst)$' <<<"${files}" | grep -viE 'aarch64|arm64' || :)"
     # Prefer the plain name, then an x86_64 build, then whatever archive is left
-    GE_FILE="$(grep -E "^${tag}\.tar\." <<<"${archives}" | head -n 1 || :)"
-    [[ -n "${GE_FILE}" ]] || GE_FILE="$(grep -iE 'x86_64|amd64' <<<"${archives}" | head -n 1 || :)"
+    GE_FILE="$(grep -m 1 -E "^${tag}\.tar\." <<<"${archives}" || :)"
+    [[ -n "${GE_FILE}" ]] || GE_FILE="$(grep -m 1 -iE 'x86_64|amd64' <<<"${archives}" || :)"
     [[ -n "${GE_FILE}" ]] || GE_FILE="$(head -n 1 <<<"${archives}")"
     if [[ -n "${GE_FILE}" ]]; then
         GE_TAG="${tag}"
         base="${GE_FILE%.tar.*}"
-        GE_SUM="$(grep -E "^${base}\.sha512sum$" <<<"${files}" | head -n 1 || :)"
+        GE_SUM="$(grep -m 1 -E "^${base}\.sha512sum$" <<<"${files}" || :)"
         break
     fi
 done
@@ -74,7 +74,8 @@ fi
 
 # Steam looks in this folder for extra compatibility tools on every start
 mkdir -p /usr/share/steam/compatibilitytools.d
-GE_DIR="$(tar -tf "/tmp/${GE_FILE}" | head -n 1 | cut -d/ -f1)"
+# (awk reads the whole list; stopping early would break the pipe and fail the build)
+GE_DIR="$(tar -tf "/tmp/${GE_FILE}" | awk -F/ 'NR == 1 { name = $1 } END { print name }')"
 tar -xf "/tmp/${GE_FILE}" --no-same-owner -C /usr/share/steam/compatibilitytools.d
 test -x "/usr/share/steam/compatibilitytools.d/${GE_DIR}/proton"
 rm -f "/tmp/${GE_FILE}" "/tmp/${GE_SUM:-none}"

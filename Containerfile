@@ -3,7 +3,8 @@
 # BASE_IMAGE picks the Bazzite desktop (KDE) image this build starts from:
 #   ghcr.io/ublue-os/bazzite:stable              AMD and Intel graphics
 #   ghcr.io/ublue-os/bazzite-nvidia-open:stable  NVIDIA GTX 16-series and all RTX cards
-# The GitHub workflow builds both. A local `just build` uses the default below.
+#   ghcr.io/ublue-os/bazzite-nvidia:stable       older NVIDIA: GTX 900 and 10 series (such as the GTX 960M)
+# The GitHub workflow builds all three. A local `just build` uses the default below.
 ARG BASE_IMAGE=ghcr.io/ublue-os/bazzite:stable
 
 # Build scripts and system files, kept out of the final image

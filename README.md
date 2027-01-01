@@ -83,17 +83,18 @@ Each extra app shows a plain pictogram. When the PC is online, the window looks 
 ## What will not work
 
 - **Games with kernel-level anti-cheat that blocks Linux.** Valorant, Fortnite, the recent Call of Duty and Battlefield games, Apex Legends, Rainbow Six Siege, League of Legends and a few others refuse to run on any Linux system. No setting changes that; those games need Windows. Check a specific game at [areweanticheatyet.com](https://areweanticheatyet.com) and [protondb.com](https://www.protondb.com).
-- **Very old NVIDIA cards.** The NVIDIA image covers GTX 16-series and every RTX card. Older cards need Bazzite's `bazzite-nvidia` base instead; change the `base_image` line in `.github/workflows/build.yml`.
+- **NVIDIA cards older than the GTX 900 series.** NVIDIA no longer makes a driver for them. The older-NVIDIA image covers the GTX 900 and 10 series; it will not get new driver features, and on a laptop with both Intel and NVIDIA graphics the desktop runs on the Intel chip and games use the NVIDIA one.
 - **Bazzite's rebase and rollback helper** still points at the official Bazzite images, because the files it reads are left untouched on purpose. Normal updates follow Reimei. Do not use that helper to change branch unless you mean to move the PC to stock Bazzite.
 
-## The two images
+## The three images
 
 | Image | For | Built on |
 |---|---|---|
 | `ghcr.io/pgngamer/reimei` | AMD and Intel graphics | `bazzite:stable` |
-| `ghcr.io/pgngamer/reimei-nvidia` | NVIDIA GTX 16-series and RTX | `bazzite-nvidia-open:stable` |
+| `ghcr.io/pgngamer/reimei-nvidia` | NVIDIA GTX 16-series and every RTX card | `bazzite-nvidia-open:stable` |
+| `ghcr.io/pgngamer/reimei-nvidia-legacy` | Older NVIDIA: GTX 900 and 10 series, including laptop chips such as the GTX 960M | `bazzite-nvidia:stable` |
 
-Both get exactly the same Reimei changes.
+All three get exactly the same Reimei changes. Processors are not a concern: any 64-bit Intel or AMD processor from roughly the last ten years runs it, including the Core i5-6300HQ.
 
 ## Building it
 
@@ -103,8 +104,8 @@ GitHub does the building. Nothing needs installing on your own PC.
    - A different account or name means editing `image-template.env` and the image address in both files in `disk_config/`.
    - Public matters: the installer downloads the image without a login.
 2. Open the repository's **Actions** tab and enable workflows if GitHub asks.
-3. **Build container image** starts on its own after the first upload, and then every day so the OS picks up Bazzite's updates. It takes a while. When both jobs are green, the two images are published.
-4. On the Actions tab choose **Build installer ISO**, press **Run workflow**, and pick `amd-intel` or `nvidia`.
+3. **Build container image** starts on its own after the first upload, and then every day so the OS picks up Bazzite's updates. It takes a while. When all three jobs are green, the images are published.
+4. On the Actions tab choose **Build installer ISO**, press **Run workflow**, and pick `amd-intel`, `nvidia` or `nvidia-legacy`.
 5. When it finishes, download the ISO from the **Artifacts** section at the bottom of that run's page.
 
 ## Installing it
