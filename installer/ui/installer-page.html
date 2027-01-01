@@ -349,13 +349,13 @@ h1 em { font-style: normal; background: linear-gradient(90deg, var(--deep), var(
 .btn.danger { background: linear-gradient(90deg, #c2410c, #f97316); color: #1a0a02; box-shadow: 0 10px 40px -12px #f97316; }
 .btn[disabled] { opacity: .4; pointer-events: none; }
 .problem { color: var(--bad); font-size: 14px; min-height: 1.5em; margin: 0; }
-.orbit { width: 120px; height: 120px; position: relative; }
-.orbit > svg:first-child { display: block; width: 100%; height: 100%; }
-.orbit circle { fill: none; stroke-width: 3; }
+.orbit { width: clamp(150px, 18vw, 200px); }
+.orbit svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* a light that runs round the outside of the logo; the outline sits 12 units out from the logo's edge */
+.orbit .track, .orbit .run { fill: none; stroke-width: 5; stroke-linejoin: round; }
 .orbit .track { stroke: var(--line); }
-.orbit .run { stroke: var(--accent); stroke-linecap: round; stroke-dasharray: 60 240; transform-origin: 50% 50%; animation: orbit 1.6s linear infinite; }
-.orbit .mark-in { position: absolute; left: 50%; top: 50%; width: 56%; height: auto; transform: translate(-50%, -50%); }
-@keyframes orbit { to { transform: rotate(360deg); } }
+.orbit .run { stroke: var(--light); stroke-linecap: round; stroke-dasharray: .2 .8; filter: drop-shadow(0 0 6px var(--accent)); animation: orbit 2.4s linear infinite; }
+@keyframes orbit { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @media (max-width: 520px) { .two { grid-template-columns: 1fr; } .disk .size { font-size: 18px; } }
 </style>
 
@@ -449,8 +449,11 @@ h1 em { font-style: normal; background: linear-gradient(90deg, var(--deep), var(
     <section class="step" data-beam="0,0,-24deg,1" aria-labelledby="t5">
       <div class="inner">
         <div class="orbit" aria-hidden="true">
-          <svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="46"/><circle class="run" cx="50" cy="50" r="46"/></svg>
-          <svg class="mark-in" viewBox="{{LOGO_VIEWBOX}}"><use href="#mark"/></svg>
+          <svg viewBox="-16 62 540 340">
+            <path fill="url(#nk)" d="{{LOGO_FULL}}"/>
+            <path class="track" d="M28 304L28 206L162 72L350 72L484 206L484 316L514 316L482 392L-8 392L20 316L28 316Z"/>
+            <path class="run" pathLength="1" d="M28 304L28 206L162 72L350 72L484 206L484 316L514 316L482 392L-8 392L20 316L28 316Z"/>
+          </svg>
         </div>
         <div class="head">
           <span class="eyebrow" data-in style="--i:2">Installing</span>
