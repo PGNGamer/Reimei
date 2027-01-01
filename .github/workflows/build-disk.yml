@@ -72,6 +72,10 @@ jobs:
           variant: Kinoite
           iso_name: ${{ env.IMAGE_NAME }}-installer.iso
           additional_templates: /github/workspace/installer/lorax_templates/reimei.tmpl
+          # No scrolling start-up text while the installer USB starts: the screen stays
+          # dark until the Reimei screens appear. (To see the text again when looking
+          # into a problem, press e at the boot menu and delete these words.)
+          extra_boot_params: "systemd.show_status=false rd.systemd.show_status=false rd.udev.log_level=3 udev.log_level=3 loglevel=3 vt.global_cursor_default=0"
           # Room in the installer's own small system for the web view the Reimei screens use
           rootfs_size: "4"
           # Lets a PC with Secure Boot switched on enrol the key Bazzite's kernel is signed with
