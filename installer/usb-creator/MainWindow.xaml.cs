@@ -77,8 +77,9 @@ namespace Reimei.UsbCreator
                 var pick = Graphics.Variant(names, out card);
                 var variants = await Task.Run(() => Remote.GetVariants(indexAddress));
                 VariantBox.ItemsSource = variants;
-                // "all" is the installer for every PC and the default; the others carry one NVIDIA driver
-                VariantBox.SelectedItem = variants.FirstOrDefault(v => v.Id == "all") ?? variants.FirstOrDefault();
+                // The question is which graphics card the PC that gets Reimei has. The answer starts
+                // on this PC's own card; "all" covers AMD, Intel and "not sure".
+                VariantBox.SelectedItem = variants.FirstOrDefault(v => v.Id == pick) ?? variants.FirstOrDefault(v => v.Id == "all") ?? variants.FirstOrDefault();
                 ShowVersions(variants, card, pick);
                 StartNext.IsEnabled = VariantBox.SelectedItem != null;
             }
@@ -97,16 +98,15 @@ namespace Reimei.UsbCreator
         {
             bool one = variants.Count <= 1;
             VariantBox.Visibility = one ? Visibility.Collapsed : Visibility.Visible;
-            VariantLabel.Text = one ? "ONE DOWNLOAD FOR EVERY PC" : "GRAPHICS DRIVER";
+            VariantLabel.Text = one ? "ONE DOWNLOAD FOR EVERY PC" : "WHICH GRAPHICS CARD DOES THE PC HAVE?";
             if (one)
             {
                 CardText.Text = "Works with AMD, Intel and NVIDIA graphics. On a PC with an NVIDIA card, Reimei fetches the NVIDIA driver by itself after the first start, once the PC is online.";
                 VariantHint.Visibility = Visibility.Collapsed;
                 return;
             }
-            var match = pick == "amd-intel" ? null : variants.FirstOrDefault(v => v.Id == pick);
-            CardText.Text = card == null ? "Choose the driver for the PC that gets Reimei."
-                : "This PC has: " + card + "." + (match == null ? "" : " If the USB drive is for this PC, \u201C" + match.Name + "\u201D has its driver ready from the first start.");
+            CardText.Text = card == null ? "Choose the graphics card of the PC that gets Reimei."
+                : "This PC has: " + card + ". If the USB drive is for a different PC, choose that PC's card.";
             VariantHint.Visibility = Visibility.Visible;
             ShowAbout();
         }
@@ -326,11 +326,11 @@ namespace Reimei.UsbCreator
             if (step == 0)
             {
                 var variants = new List<VariantInfo> {
-                    new VariantInfo { Id = "all", Name = "Automatic: works on every PC", About = "Works with AMD, Intel and NVIDIA graphics. On an NVIDIA PC the driver downloads after the first start and needs one restart." },
-                    new VariantInfo { Id = "nvidia", Name = "NVIDIA: RTX and GTX 16-series or newer", About = "NVIDIA's driver is on the USB drive and works from the first start." },
-                    new VariantInfo { Id = "nvidia-legacy", Name = "NVIDIA: GTX 900 and 10-series", About = "NVIDIA's older driver is on the USB drive and works from the first start." } };
+                    new VariantInfo { Id = "all", Name = "AMD or Intel graphics, or not sure", About = "Works on every PC. If the PC turns out to have an NVIDIA card, its driver downloads after the first start and needs one restart." },
+                    new VariantInfo { Id = "nvidia", Name = "NVIDIA RTX, or GTX 16-series and newer", About = "NVIDIA's driver is on the USB drive and works from the first start." },
+                    new VariantInfo { Id = "nvidia-legacy", Name = "NVIDIA GTX 900 or 10-series", About = "NVIDIA's driver for these cards is on the USB drive and works from the first start." } };
                 VariantBox.ItemsSource = variants;
-                VariantBox.SelectedIndex = 0;
+                VariantBox.SelectedIndex = 2;
                 ShowVersions(variants, "NVIDIA GeForce GTX 960M", "nvidia-legacy");
                 StartNext.IsEnabled = true;
                 Show(0);

@@ -1,17 +1,18 @@
 #!/bin/bash
 # Started in place of "anaconda" in the installer's main window (see reimei.tmpl.in).
 #
-# Shows the Reimei installer screens first. They write the person's answers to
-# /run/install/ks.cfg, and Anaconda, started at the end of this script, reads that
-# file and installs without asking again.
+# Shows the Reimei installer screens. They write the person's answers to
+# /run/install/ks.cfg; Anaconda then installs from that file with no screen of
+# its own, while the Reimei screen shows the progress.
 #
-# Whatever goes wrong here, the last line still starts Anaconda, so the worst case
-# is the standard installer asking its own questions.
+# Whatever goes wrong here, the last line still starts Anaconda with its own
+# screens, so the worst case is the standard installer.
 #
 # To skip these screens, add  reimei.standard  to the boot line.
 
 LOG=/tmp/reimei-installer.log
 READY=/run/reimei-installer/ready
+RUN=/run/reimei-installer
 HERE=/usr/libexec/reimei-installer
 # The display gets its own name so it never mixes with the one Anaconda starts later
 DISPLAY_NAME=wl-reimei-0
@@ -70,8 +71,28 @@ show_screens() {
         waited=$((waited + 1))
     done
 
+    # While the screens are up, they can ask for the installation to start (the "go"
+    # file). Anaconda then runs here without a screen of its own, and the Reimei
+    # screen shows its progress from what Anaconda prints.
+    while kill -0 "${app_pid}" 2>/dev/null; do
+        if [[ -e "${RUN}/go" && ! -e "${RUN}/anaconda.exit" ]]; then
+            log "installing; Anaconda's own screen stays hidden"
+            anaconda --cmdline "$@" >"${RUN}/anaconda.out" 2>&1 </dev/null
+            local code=$?
+            log "anaconda ended with ${code}"
+            echo "${code}" >"${RUN}/anaconda.exit"
+            if ((code == 0)); then
+                sleep 5   # time for the screen to say it is done
+                log "restarting"
+                systemctl --no-wall reboot
+                sleep 120
+            fi
+            # Failed: the screen shows why and offers Anaconda's own screen; wait for the choice
+        fi
+        sleep 0.2
+    done
     wait "${app_pid}" 2>/dev/null
-    log "installer screens finished; answer file present: $([[ -e /run/install/ks.cfg ]] && echo yes || echo no)"
+    log "installer screens finished; answer file present: $([[ -e /run/install/ks.cfg ]] && echo yes || echo no); fallback asked: $([[ -e "${RUN}/fallback" ]] && echo yes || echo no)"
 
     # Close the display so Anaconda can start its own
     kill "${display_pid}" 2>/dev/null
@@ -81,6 +102,6 @@ show_screens() {
     return 0
 }
 
-show_screens
+show_screens "$@"
 log "starting anaconda"
 exec anaconda "$@"

@@ -17,6 +17,7 @@ something here failed), Anaconda simply starts as usual and asks its own questio
 
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +26,10 @@ PAGE = Path(__file__).resolve().parent / "index.html"
 KICKSTART = Path(os.environ.get("REIMEI_KICKSTART", "/run/install/ks.cfg"))
 READY_FILE = Path(os.environ.get("REIMEI_READY_FILE", "/run/reimei-installer/ready"))
 DEFAULTS_KS = "/usr/share/anaconda/interactive-defaults.ks"
+# Files shared with the start script: it runs Anaconda when GO appears, sends Anaconda's
+# output to OUT, and writes Anaconda's exit code to EXIT.
+RUN_DIR = Path(os.environ.get("REIMEI_RUN_DIR", "/run/reimei-installer"))
+GO, OUT, EXIT, FALLBACK = RUN_DIR / "go", RUN_DIR / "anaconda.out", RUN_DIR / "anaconda.exit", RUN_DIR / "fallback"
 MIN_DISK_BYTES = 50 * 1000 ** 3
 
 def run(command):
@@ -110,11 +115,10 @@ def check_answers(answers, disks):
     return disk["name"], None
 
 
-def kickstart_text(disk):
+def kickstart_text(disk, mode="cmdline"):
     """The answer file for Anaconda. Anaconda does the erasing, partitioning and installing."""
     return "\n".join([
         "# Written by the Reimei installer from the answers given on its screens.",
-        "graphical",
         "",
         "# Starting values only: the person picks their own language, keyboard and time",
         "# zone, and creates their account, in the first-start setup after installing.",
@@ -132,9 +136,52 @@ def kickstart_text(disk):
         "# What to install and the steps that run afterwards (the same ones the standard installer uses)",
         f"%include {DEFAULTS_KS}",
         "",
+        # cmdline: Anaconda installs without showing a screen of its own; the Reimei
+        # screen stays up and shows the progress. graphical is the fallback.
+        # It comes after the include so that it has the last word.
+        mode,
         "reboot",
         "",
     ])
+
+
+STAGES = [  # what Anaconda prints, matched to the four steps the Reimei screen shows
+    re.compile(r"storage|disklabel|partition|creating .* on /dev|formatting", re.I),
+    re.compile(r"deployment|installing software|ostree|container|pulling|layers", re.I),
+    re.compile(r"boot ?loader|configuring installed|post-installation setup|network configuration|kernel", re.I),
+    re.compile(r"storing configuration|post-installation scripts|installation complete|kickstart", re.I),
+]
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def read_progress(text):
+    """From Anaconda's output: how far along it is (0 to 3) and its latest line."""
+    stage, detail = 0, ""
+    for raw in text.splitlines():
+        line = ANSI.sub("", raw).strip().strip(".").strip()
+        if not line or set(line) <= set("=-. "):
+            continue
+        for number in range(len(STAGES) - 1, stage, -1):
+            if STAGES[number].search(line):
+                stage = number
+                break
+        detail = line
+    return {"stage": stage, "detail": detail[:160]}
+
+
+def graphics_accelerated(sysfs="/sys", dri_dirs=("/usr/lib64/dri", "/usr/lib64/gbm")):
+    """True when the screen is driven by a graphics driver the web view can draw
+    with (Intel and AMD, through the drivers built into Linux). NVIDIA's own
+    driver cannot be loaded inside the installer, and its open replacement is
+    not dependable enough here, so those PCs are drawn by the processor."""
+    drivers = set()
+    for link in Path(sysfs).glob("class/drm/card[0-9]*/device/driver"):
+        try:
+            drivers.add(os.path.basename(os.readlink(link)))
+        except OSError:
+            pass
+    have_mesa = any(any(Path(d).glob("*.so")) for d in dri_dirs if Path(d).is_dir())
+    return have_mesa and bool(drivers & {"i915", "xe", "amdgpu"}) and not (drivers - {"i915", "xe", "amdgpu", "nouveau", "simple-framebuffer"})
 
 
 class Installer:
@@ -143,6 +190,30 @@ class Installer:
     def __init__(self, emit, finish, disks=None):
         self.emit, self.finish = emit, finish
         self.disks = list_disks() if disks is None else disks
+        self.disk = None
+        self.installing = False
+        self.reported = None
+
+    def poll(self):
+        """Called every second while installing: tells the page how far Anaconda is."""
+        if not self.installing:
+            return
+        try:
+            text = OUT.read_text(errors="replace")[-20000:] if OUT.exists() else ""
+        except OSError:
+            text = ""
+        message = dict(read_progress(text), type="progress")
+        if EXIT.exists():
+            self.installing = False
+            code = EXIT.read_text().strip()
+            if code == "0":
+                message = {"type": "done"}
+            else:
+                lines = [ANSI.sub("", line).rstrip() for line in text.splitlines() if line.strip()]
+                message = {"type": "failed", "code": code, "lines": lines[-12:]}
+        if message != self.reported:
+            self.reported = message
+            self.emit(message)
 
     def handle(self, text):
         try:
@@ -162,9 +233,22 @@ class Installer:
             KICKSTART.parent.mkdir(parents=True, exist_ok=True)
             KICKSTART.write_text(kickstart_text(disk))
             KICKSTART.chmod(0o600)
+            self.disk = disk
             self.emit({"type": "result", "ok": True})
-        elif action == "start":      # the page has shown its last screen; hand over to Anaconda
-            self.finish()
+        elif action == "start":      # the page shows its progress screen; the start script runs Anaconda
+            if self.disk and not self.installing and not GO.exists():
+                RUN_DIR.mkdir(parents=True, exist_ok=True)
+                GO.write_text("go\n")
+                self.installing = True
+        elif action == "fallback":   # the hidden install failed; try again with Anaconda's own screen
+            if self.disk and not self.installing:
+                KICKSTART.write_text(kickstart_text(self.disk, "graphical"))
+                KICKSTART.chmod(0o600)
+                FALLBACK.write_text("fallback\n")
+                self.finish()
+        elif action == "restart":
+            if not self.installing:
+                subprocess.run(["systemctl", "--no-wall", "reboot"], check=False)
         elif action == "standard":   # the person asked for the standard installer
             if KICKSTART.exists():
                 KICKSTART.rename(KICKSTART.with_name("ks.cfg.unused"))
@@ -185,8 +269,14 @@ def main(argv):
     # Software rendering and no sandbox: this runs as root on a minimal system
     # with whatever graphics driver the installer happened to load.
     os.environ.setdefault("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1")
-    os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
-    os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
+    # Where an Intel or AMD graphics driver is running, the web view draws with it.
+    # Anywhere else the processor draws, which is slower but always works.
+    if graphics_accelerated():
+        print("graphics: drawing with the graphics driver", flush=True)
+    else:
+        print("graphics: drawing with the processor", flush=True)
+        os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+        os.environ.setdefault("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
 
     import gi
     gi.require_version("Gtk", "4.0")
@@ -202,6 +292,7 @@ def main(argv):
         GLib.idle_add(lambda: state["view"].evaluate_javascript(script, -1, None, None, None, None) and False)
 
     installer = Installer(emit, lambda: GLib.idle_add(loop.quit))
+    GLib.timeout_add(1000, lambda: installer.poll() or True)
 
     manager = WebKit.UserContentManager()
     manager.connect("script-message-received::reimei", lambda _m, value: installer.handle(value.to_string()))
