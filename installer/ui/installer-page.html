@@ -357,6 +357,18 @@ h1 em { font-style: normal; background: linear-gradient(90deg, var(--deep), var(
 .orbit .run { stroke: var(--light); stroke-linecap: round; stroke-dasharray: .2 .8; filter: drop-shadow(0 0 6px var(--accent)); animation: orbit 2.4s linear infinite; }
 @keyframes orbit { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @media (max-width: 520px) { .two { grid-template-columns: 1fr; } .disk .size { font-size: 18px; } }
+
+/* ---------- light mode, used on the installer USB ----------
+   The installer runs without a graphics driver: the processor draws every frame.
+   Blurs, moving backgrounds and fades made the screens lag badly on a real laptop,
+   so there the page is still: same layout and colours, no effects. Only the light
+   that runs round the logo on the last screen keeps moving. */
+html.lite *, html.lite *::before, html.lite *::after { animation: none !important; transition: none !important; filter: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; box-shadow: none !important; }
+html.lite #motes, html.lite .grain, html.lite .hero-logo .trace, html.lite .hero-logo .shine, html.lite .hero-logo::after { display: none !important; }
+html.lite .beam i { background: linear-gradient(to bottom, transparent 20%, color-mix(in srgb, var(--accent) 45%, transparent) 50%, transparent 80%); }
+html.lite .beam i + i { display: none; }
+html.lite .step.leaving { visibility: hidden; }
+html.lite .orbit .run { animation: orbit 2.4s linear infinite !important; }
 </style>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -485,6 +497,9 @@ h1 em { font-style: normal; background: linear-gradient(90deg, var(--deep), var(
   // else there is no handler: the page shows example drives and changes nothing.
   const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.reimei;
   const live = Boolean(handler);
+  // no graphics driver on the installer USB: show the still version (also with ?lite, to look at it in a browser)
+  const lite = live || /[?&]lite\b/.test(location.search);
+  if (lite) document.documentElement.classList.add("lite");
   const send = (action, data = {}) => {
     if (live) handler.postMessage(JSON.stringify({ action, ...data }));
     else preview(action, data);
@@ -601,7 +616,7 @@ h1 em { font-style: normal; background: linear-gradient(90deg, var(--deep), var(
       renderDisks(); paint();
     } else if (msg.type === "result") {
       busy = false;
-      if (msg.ok) { go(LAST); setTimeout(() => send("start"), reduced ? 1500 : 4500); }
+      if (msg.ok) { go(LAST); setTimeout(() => send("start"), reduced ? 1500 : lite ? 2500 : 4500); }
       else { $("#problem").textContent = msg.error || "Something went wrong. Go back and check the answers."; $("#install").disabled = !$("#agree").checked; }
     }
   }
