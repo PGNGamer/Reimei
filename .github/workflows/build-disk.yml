@@ -125,10 +125,20 @@ jobs:
           gh release view usb-media >/dev/null 2>&1 || gh release create usb-media --latest=false \
             --title "Reimei USB media" \
             --notes "Files the Reimei USB Creator downloads, and the app itself (ReimeiUSBCreator.exe). The .part files are not meant to be downloaded by hand."
+          # GitHub's release API sometimes answers with a server error; try a few times
+          retry() {
+            local attempt
+            for attempt in 1 2 3 4; do
+              "$@" && return 0
+              echo "attempt ${attempt} failed; waiting before the next"
+              sleep $((attempt * 20))
+            done
+            return 1
+          }
           # parts first, then the list that points at them, then the previous build's parts
-          gh release upload usb-media usb-media/*.part* --clobber
-          gh release upload usb-media "usb-media/${USB_NAME}.json" --clobber
+          retry gh release upload usb-media usb-media/*.part* --clobber
+          retry gh release upload usb-media "usb-media/${USB_NAME}.json" --clobber
           gh api "repos/${GH_REPO}/releases/tags/usb-media" --jq '.assets[].name' \
             | { grep -E "^${USB_NAME}-[0-9]+\.part[0-9]+$" || true; } \
             | { grep -v "^${USB_NAME}-${GITHUB_RUN_ID}\." || true; } \
-            | while read -r old; do gh release delete-asset usb-media "${old}" -y; done
+            | while read -r old; do retry gh release delete-asset usb-media "${old}" -y || echo "could not remove ${old}; the next build removes it"; done
