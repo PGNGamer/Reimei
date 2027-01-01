@@ -77,8 +77,9 @@ namespace Reimei.UsbCreator
                 var pick = Graphics.Variant(names, out card);
                 var variants = await Task.Run(() => Remote.GetVariants(indexAddress));
                 VariantBox.ItemsSource = variants;
-                VariantBox.SelectedItem = variants.FirstOrDefault(v => v.Id == pick) ?? variants.FirstOrDefault();
-                ShowVersions(variants.Count, card);
+                // "all" is the installer for every PC and the default; the others carry one NVIDIA driver
+                VariantBox.SelectedItem = variants.FirstOrDefault(v => v.Id == "all") ?? variants.FirstOrDefault();
+                ShowVersions(variants, card, pick);
                 StartNext.IsEnabled = VariantBox.SelectedItem != null;
             }
             catch (Exception e)
@@ -90,19 +91,33 @@ namespace Reimei.UsbCreator
             }
         }
 
-        /// <summary>Reimei is normally one download for every PC. Should there ever be several
-        /// again, the list appears and the one that suits this PC's graphics card is preselected.</summary>
-        void ShowVersions(int count, string card)
+        /// <summary>With one entry in the list there is nothing to choose. With several, the list is
+        /// a choice of graphics driver, and this PC's card is named with the entry that suits it.</summary>
+        void ShowVersions(List<VariantInfo> variants, string card, string pick)
         {
-            bool one = count <= 1;
+            bool one = variants.Count <= 1;
             VariantBox.Visibility = one ? Visibility.Collapsed : Visibility.Visible;
-            VariantHint.Visibility = one ? Visibility.Collapsed : Visibility.Visible;
-            VariantLabel.Text = one ? "ONE DOWNLOAD FOR EVERY PC" : "VERSION";
-            if (one) CardText.Text = "Works with AMD, Intel and NVIDIA graphics. On a PC with an NVIDIA card, Reimei fetches the NVIDIA driver by itself after the first start, once the PC is online.";
-            else CardText.Text = card == null ? "This PC's graphics card could not be read, so the standard version is selected." : "This PC has: " + card;
+            VariantLabel.Text = one ? "ONE DOWNLOAD FOR EVERY PC" : "GRAPHICS DRIVER";
+            if (one)
+            {
+                CardText.Text = "Works with AMD, Intel and NVIDIA graphics. On a PC with an NVIDIA card, Reimei fetches the NVIDIA driver by itself after the first start, once the PC is online.";
+                VariantHint.Visibility = Visibility.Collapsed;
+                return;
+            }
+            var match = pick == "amd-intel" ? null : variants.FirstOrDefault(v => v.Id == pick);
+            CardText.Text = card == null ? "Choose the driver for the PC that gets Reimei."
+                : "This PC has: " + card + "." + (match == null ? "" : " If the USB drive is for this PC, \u201C" + match.Name + "\u201D has its driver ready from the first start.");
+            VariantHint.Visibility = Visibility.Visible;
+            ShowAbout();
         }
 
-        void VariantChanged(object sender, SelectionChangedEventArgs e) { StartNext.IsEnabled = VariantBox.SelectedItem != null; }
+        void ShowAbout()
+        {
+            var v = VariantBox.SelectedItem as VariantInfo;
+            VariantHint.Text = v == null || string.IsNullOrEmpty(v.About) ? " " : v.About;
+        }
+
+        void VariantChanged(object sender, SelectionChangedEventArgs e) { StartNext.IsEnabled = VariantBox.SelectedItem != null; ShowAbout(); }
         void StartRetryClick(object sender, RoutedEventArgs e) { LoadVersions(); }
 
         async void StartNextClick(object sender, RoutedEventArgs e)
@@ -310,10 +325,13 @@ namespace Reimei.UsbCreator
         {
             if (step == 0)
             {
-                var variants = new List<VariantInfo> { new VariantInfo { Id = "all", Name = "Reimei" } };
+                var variants = new List<VariantInfo> {
+                    new VariantInfo { Id = "all", Name = "Automatic: works on every PC", About = "Works with AMD, Intel and NVIDIA graphics. On an NVIDIA PC the driver downloads after the first start and needs one restart." },
+                    new VariantInfo { Id = "nvidia", Name = "NVIDIA: RTX and GTX 16-series or newer", About = "NVIDIA's driver is on the USB drive and works from the first start." },
+                    new VariantInfo { Id = "nvidia-legacy", Name = "NVIDIA: GTX 900 and 10-series", About = "NVIDIA's older driver is on the USB drive and works from the first start." } };
                 VariantBox.ItemsSource = variants;
                 VariantBox.SelectedIndex = 0;
-                ShowVersions(1, null);
+                ShowVersions(variants, "NVIDIA GeForce GTX 960M", "nvidia-legacy");
                 StartNext.IsEnabled = true;
                 Show(0);
             }

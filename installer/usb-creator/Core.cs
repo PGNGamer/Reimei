@@ -38,7 +38,7 @@ namespace Reimei.UsbCreator
         }
     }
 
-    public class VariantInfo { public string Id { get; set; } public string Name { get; set; } public string Manifest { get; set; } }
+    public class VariantInfo { public string Id { get; set; } public string Name { get; set; } public string About { get; set; } public string Manifest { get; set; } }
 
     public class Status
     {
@@ -97,7 +97,7 @@ namespace Reimei.UsbCreator
             foreach (var pair in (Dictionary<string, object>)root["variants"])
             {
                 var v = (Dictionary<string, object>)pair.Value;
-                list.Add(new VariantInfo { Id = pair.Key, Name = Convert.ToString(v["name"]), Manifest = Convert.ToString(v["manifest"]) });
+                list.Add(new VariantInfo { Id = pair.Key, Name = Convert.ToString(v["name"]), About = v.ContainsKey("about") ? Convert.ToString(v["about"]) : "", Manifest = Convert.ToString(v["manifest"]) });
             }
             return list;
         }

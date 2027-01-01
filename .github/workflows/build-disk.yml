@@ -24,6 +24,9 @@ env:
   # The Fedora release Bazzite is currently built on. The installer is made from
   # this release; raise it when Bazzite moves to the next one.
   FEDORA_VERSION: "45"
+  VARIANT: ${{ inputs.variant }}
+  # Name of this variant's files on the usb-media release
+  USB_NAME: ${{ inputs.variant == 'amd-intel' && 'reimei-usb' || format('reimei-usb-{0}', inputs.variant) }}
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.variant }}
@@ -88,9 +91,11 @@ jobs:
           overwrite: true
 
       # The USB Creator app for Windows downloads the installer as plain files (see
-      # installer/media/pack-usb.py). Only the everybody-installer is published.
+      # installer/media/pack-usb.py). Each variant has its own list and parts:
+      #   amd-intel      reimei-usb.json                 (the installer for every PC)
+      #   nvidia         reimei-usb-nvidia.json          (NVIDIA driver built in)
+      #   nvidia-legacy  reimei-usb-nvidia-legacy.json   (older NVIDIA driver built in)
       - name: Pack the installer's files for the USB Creator
-        if: inputs.variant == 'amd-intel'
         env:
           ISO: ${{ steps.build.outputs.iso_path }}/${{ steps.build.outputs.iso_name }}
         run: |
@@ -107,12 +112,11 @@ jobs:
           chmod -R u+rwX tree
           sudo rm -f "${ISO}"
           python3 installer/media/pack-usb.py --tree tree --out usb-media \
-            --name "reimei-usb-${GITHUB_RUN_ID}" --manifest reimei-usb.json \
-            --variant all --image "${IMAGE_NAME}" --replace-label "${LABEL}" --delete-source
+            --name "${USB_NAME}-${GITHUB_RUN_ID}" --manifest "${USB_NAME}.json" \
+            --variant "${VARIANT}" --image "${IMAGE_NAME}" --replace-label "${LABEL}" --delete-source
           ls -la usb-media
 
       - name: Publish the USB Creator's download files
-        if: inputs.variant == 'amd-intel'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -123,8 +127,8 @@ jobs:
             --notes "Files the Reimei USB Creator downloads, and the app itself (ReimeiUSBCreator.exe). The .part files are not meant to be downloaded by hand."
           # parts first, then the list that points at them, then the previous build's parts
           gh release upload usb-media usb-media/*.part* --clobber
-          gh release upload usb-media usb-media/reimei-usb.json --clobber
-          gh release view usb-media --json assets --jq '.assets[].name' \
-            | { grep -E '^reimei-usb-[0-9]+\.part[0-9]+$' || true; } \
-            | { grep -v "^reimei-usb-${GITHUB_RUN_ID}\." || true; } \
+          gh release upload usb-media "usb-media/${USB_NAME}.json" --clobber
+          gh api "repos/${GH_REPO}/releases/tags/usb-media" --jq '.assets[].name' \
+            | { grep -E "^${USB_NAME}-[0-9]+\.part[0-9]+$" || true; } \
+            | { grep -v "^${USB_NAME}-${GITHUB_RUN_ID}\." || true; } \
             | while read -r old; do gh release delete-asset usb-media "${old}" -y; done
