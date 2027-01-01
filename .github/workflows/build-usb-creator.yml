@@ -123,7 +123,9 @@ jobs:
           $files = Get-ChildItem $root -Recurse -File | Where-Object { $_.FullName -notmatch 'System Volume Information' }
           $bytes = ($files | Measure-Object Length -Sum).Sum
           Write-Host "on the drive: $($files.Count) files, $bytes bytes"
-          $m = (Invoke-WebRequest $manifest -UseBasicParsing).Content | ConvertFrom-Json
+          Invoke-WebRequest $manifest -UseBasicParsing -OutFile real-manifest.json
+          $m = Get-Content real-manifest.json -Raw | ConvertFrom-Json
+          Write-Host "the list says: $($m.files.Count) files, $($m.total_bytes) bytes"
           if ($files.Count -ne $m.files.Count -or $bytes -ne $m.total_bytes) { throw 'the drive does not hold what the list says' }
           if (-not (Test-Path (Join-Path $root 'EFI\BOOT\BOOTX64.EFI'))) { throw 'no boot file on the drive' }
           Select-String -Path (Join-Path $root 'EFI\BOOT\grub.cfg') -Pattern 'LABEL=' | Select-Object -First 3 | ForEach-Object { $_.Line.Trim() }
