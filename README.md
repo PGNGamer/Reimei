@@ -98,6 +98,10 @@ Each extra app shows a plain pictogram. When the PC is online, the window looks 
 - **NVIDIA cards older than the GTX 900 series.** NVIDIA no longer makes a driver for them. The older-NVIDIA image covers the GTX 900 and 10 series; it will not get new driver features, and on a laptop with both Intel and NVIDIA graphics the desktop runs on the Intel chip and games use the NVIDIA one.
 - **Bazzite's rebase and rollback helper** still points at the official Bazzite images, because the files it reads are left untouched on purpose. Normal updates follow Reimei. Do not use that helper to change branch unless you mean to move the PC to stock Bazzite.
 
+## One installer for every PC
+
+There is one installer. It carries the AMD/Intel image, which starts on any PC. After the first start, once the PC is online, `reimei-graphics-match` looks at the graphics card. On a PC with an NVIDIA card it downloads the image with the right NVIDIA driver (see the table below), and a notice asks for a restart, which switches to it. Until that restart an NVIDIA card runs on the basic built-in driver, which is slow for games. The same check runs after every start, so a PC follows a later change of graphics card too. A PC that was deliberately moved to some other image is left alone.
+
 ## The three images
 
 | Image | For | Built on |
@@ -114,12 +118,16 @@ GitHub does the building. The repository is `PGNGamer/reimei`.
 
 - **Build container image** runs after every change pushed to `main`, and once a day. It takes about a quarter of an hour. When all three jobs are green, the images are published.
 - The three images must be public, because PCs download them without a login. Check once at `github.com/PGNGamer?tab=packages`: if a package says Private, open it, go to Package settings and change its visibility to Public.
-- **Build installer ISO** is started by hand: on the Actions tab choose it, press **Run workflow**, and pick `amd-intel`, `nvidia` or `nvidia-legacy`. It takes about twenty minutes. Download the ISO from the **Artifacts** section at the bottom of that run's page (you need to be signed in to GitHub). The ISO starts with Reimei's own installer screens (`installer/ui/`): a welcome, a list of drives to choose from, and a confirmation before anything is erased. They write the choice into an answer file and hand over to Fedora's installer (Anaconda), which does the partitioning and installing and shows the progress, with the Reimei name, logo and dark sidebar. If the Reimei screens fail to start, or "Use the standard installer" is chosen, Anaconda asks its own questions. The ISO is made with [build-container-installer](https://github.com/JasonN3/build-container-installer); `installer/lorax_templates/reimei.tmpl.in` is what puts all of this into it.
+- **Build installer ISO** is started by hand: on the Actions tab choose it, press **Run workflow**, and leave the variant on `amd-intel` (the installer for everybody; the other two exist for testing). It takes about twenty minutes, and also publishes the files the USB Creator downloads to the `usb-media` release. Download the ISO from the **Artifacts** section at the bottom of that run's page (you need to be signed in to GitHub). The ISO starts with Reimei's own installer screens (`installer/ui/`): a welcome, a list of drives to choose from, and a confirmation before anything is erased. They write the choice into an answer file and hand over to Fedora's installer (Anaconda), which does the partitioning and installing and shows the progress, with the Reimei name, logo and dark sidebar. If the Reimei screens fail to start, or "Use the standard installer" is chosen, Anaconda asks its own questions. The ISO is made with [build-container-installer](https://github.com/JasonN3/build-container-installer); `installer/lorax_templates/reimei.tmpl.in` is what puts all of this into it.
 
 ## Installing it
 
-1. Download the installer ISO for the PC's graphics (see above) and unzip it.
-2. Write the ISO to a USB stick of 16 GB or more with Fedora Media Writer, Ventoy or balenaEtcher.
+**On Windows, with the Reimei USB Creator:** download `ReimeiUSBCreator.exe` from the [usb-media release](https://github.com/PGNGamer/Reimei/releases/tag/usb-media) and run it. It downloads Reimei, checks the download, erases the USB drive you choose and makes it bootable. It is not signed yet, so Windows shows a "Windows protected your PC" notice; choose More info, then Run anyway. Drives made this way start on UEFI PCs (anything from about 2012 on), not on older BIOS-only PCs. Its source is in `installer/usb-creator/`; the **Build USB Creator** workflow builds it and tests it against a virtual disk.
+
+**Or by hand, from the ISO:**
+
+1. Download the installer ISO from the latest **Build installer ISO** run (variant `amd-intel`) and unzip it.
+2. Write the ISO to a USB stick of 16 GB or more with Rufus (ISO mode), Fedora Media Writer, Ventoy or balenaEtcher.
 3. Boot the PC from the stick and follow the installer. It erases the drive you install to.
 4. Leave the PC online after the first start so the default apps can download.
 
