@@ -2,7 +2,8 @@
 name: Build installer ISO
 
 # Run this by hand from the Actions tab after "Build container image" has finished
-# at least once. It turns the published image into an installer ISO for a USB stick.
+# at least once. It makes an installer ISO for a USB stick: a standard Fedora
+# installer with the chosen Reimei image packed inside it.
 
 on:
   workflow_dispatch:
@@ -18,10 +19,10 @@ on:
 
 env:
   IMAGE_NAME: ${{ inputs.variant == 'amd-intel' && 'reimei' || format('reimei-{0}', inputs.variant) }}  # keep in sync with build.yml
-  CONFIG_FILE: ${{ inputs.variant == 'amd-intel' && './disk_config/iso.toml' || format('./disk_config/iso-{0}.toml', inputs.variant) }}
-  IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
-  DEFAULT_TAG: "latest"
-  BIB_IMAGE: "quay.io/centos-bootc/bootc-image-builder:latest"
+  IMAGE_TAG: latest
+  # The Fedora release Bazzite is currently built on. The installer is made from
+  # this release; raise it when Bazzite moves to the next one.
+  FEDORA_VERSION: "45"
 
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.variant }}
@@ -34,43 +35,41 @@ jobs:
     permissions:
       contents: read
       packages: read
-      id-token: write
 
     steps:
       - name: Prepare environment
         run: |
-          USER_UID=$(id -u)
-          USER_GID=$(id -g)
-          # Lowercase the image uri
-          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> ${GITHUB_ENV}
-          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> ${GITHUB_ENV}
-          echo "USER_UID=${USER_UID}" >> ${GITHUB_ENV}
-          echo "USER_GID=${USER_GID}" >> ${GITHUB_ENV}
+          # The registry address must be lower case
+          echo "IMAGE_REPO=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "${GITHUB_ENV}"
 
       - name: Maximize build space
         uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
         with:
           remove-codeql: true
 
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
       - name: Build installer ISO
         id: build
-        uses: osbuild/bootc-image-builder-action@8661cd3832544ad68c12dcde8681b13ab0f56a8d # main
+        uses: jasonn3/build-container-installer@v1.5.0
         with:
-          builder-image: ${{ env.BIB_IMAGE }}
-          config-file: ${{ env.CONFIG_FILE }}
-          image: ${{ env.IMAGE_REGISTRY }}/${{ env.IMAGE_NAME }}:${{ env.DEFAULT_TAG }}
-          chown: ${{ env.USER_UID }}:${{ env.USER_GID }}
-          types: anaconda-iso
-          additional-args: --use-librepo=True
+          arch: x86_64
+          image_name: ${{ env.IMAGE_NAME }}
+          image_repo: ${{ env.IMAGE_REPO }}
+          image_tag: ${{ env.IMAGE_TAG }}
+          image_signed: "false"
+          version: ${{ env.FEDORA_VERSION }}
+          variant: Kinoite
+          iso_name: ${{ env.IMAGE_NAME }}-installer.iso
+          # Lets a PC with Secure Boot switched on enrol the key Bazzite's kernel is signed with
+          secure_boot_key_url: https://github.com/ublue-os/bazzite/raw/main/secure_boot.der
+          enrollment_password: universalblue
 
       - name: Upload ISO and checksum to the run's Artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ env.IMAGE_NAME }}-installer
-          path: ${{ steps.build.outputs.output-directory }}
+          path: |
+            ${{ steps.build.outputs.iso_path }}/${{ steps.build.outputs.iso_name }}
+            ${{ steps.build.outputs.iso_path }}/${{ steps.build.outputs.iso_name }}-CHECKSUM
           if-no-files-found: error
           retention-days: 0
           compression-level: 0
