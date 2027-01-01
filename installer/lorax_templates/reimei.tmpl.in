@@ -26,8 +26,10 @@ replace "/Reimei:" "/@REIMEI_IMAGE@:" usr/share/anaconda/post-scripts/install_co
 
 ## Reimei's own installer screens. They need a web view, which the installer's small
 ## system does not have by default.
-installpkg webkitgtk6.0 python3-gobject
-run_pkg_transaction
+## A second package transaction inside Lorax fails (it retries every package already installed),
+## so the web view is added to the installer's files with dnf directly
+runcmd dnf install -y --installroot=${root} --use-host-config --releasever=@FEDORA_VERSION@ --setopt=install_weak_deps=False webkitgtk6.0 python3-gobject
+runcmd test -e ${root}/usr/lib64/girepository-1.0/WebKit-6.0.typelib
 mkdir usr/libexec/reimei-installer
 runcmd cp /github/workspace/installer/ui/index.html /github/workspace/installer/ui/app.py /github/workspace/installer/ui/start ${root}/usr/libexec/reimei-installer/
 runcmd chmod 0755 ${root}/usr/libexec/reimei-installer/start ${root}/usr/libexec/reimei-installer/app.py

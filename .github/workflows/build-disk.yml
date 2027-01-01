@@ -45,7 +45,7 @@ jobs:
           # The registry address must be lower case
           echo "IMAGE_REPO=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "${GITHUB_ENV}"
           # Fill the image name into the branding template (see the comments in that file)
-          sed "s/@REIMEI_IMAGE@/${IMAGE_NAME}/" installer/lorax_templates/reimei.tmpl.in > installer/lorax_templates/reimei.tmpl
+          sed -e "s/@REIMEI_IMAGE@/${IMAGE_NAME}/" -e "s/@FEDORA_VERSION@/${FEDORA_VERSION}/" installer/lorax_templates/reimei.tmpl.in > installer/lorax_templates/reimei.tmpl
 
       - name: Maximize build space
         uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
