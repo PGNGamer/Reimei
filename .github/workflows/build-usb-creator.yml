@@ -1,0 +1,137 @@
+---
+name: Build USB Creator
+
+# Builds the Reimei USB Creator (the Windows app that downloads Reimei and makes
+# a bootable USB drive), tests it, and publishes ReimeiUSBCreator.exe to the
+# "usb-media" release.
+#
+# The test runs the app's real work against a virtual disk on the build machine:
+# download over HTTP, check, erase, format, copy, and then every file on the disk
+# is compared with what went in. It cannot test a physical USB drive or a PC
+# starting from one.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'installer/usb-creator/**'
+      - 'installer/media/pack-usb.py'
+      - '.github/workflows/build-usb-creator.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Build
+        run: dotnet build installer/usb-creator/ReimeiUSBCreator.csproj -c Release -o out --nologo
+
+      - name: Test on a virtual disk
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # a small stand-in for the installer's files
+          @'
+          import os, sys
+          root = sys.argv[1]
+          def put(path, data):
+              full = os.path.join(root, path)
+              os.makedirs(os.path.dirname(full), exist_ok=True)
+              open(full, "wb").write(data)
+          put("EFI/BOOT/BOOTX64.EFI", os.urandom(300000))
+          put("EFI/BOOT/grub.cfg", b"search --no-floppy --set=root -l 'Sample-Label-x86_64'\nlinux /images/pxeboot/vmlinuz inst.stage2=hd:LABEL=Sample-Label-x86_64 quiet\n")
+          put("boot/grub2/grub.cfg", b"search -l 'Sample-Label-x86_64'\n")
+          put("images/install.img", os.urandom(3500000))
+          put("images/pxeboot/vmlinuz", os.urandom(1200000))
+          put("images/empty", b"")
+          for i in range(5):
+              put("reimei-latest/blobs/sha256/" + os.urandom(32).hex(), os.urandom(400000 + i * 333333))
+          put("reimei-latest/index.json", b"{}")
+          '@ -replace '(?m)^          ', '' | Set-Content make-sample.py
+          python make-sample.py sample
+          python installer/media/pack-usb.py --tree sample --out media --name t-1 --manifest t.json --replace-label Sample-Label-x86_64 --part-size 1048576
+          $server = Start-Process python -ArgumentList '-m', 'http.server', '8123', '--bind', '127.0.0.1', '--directory', 'media' -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 2
+
+          $vhd = Join-Path $env:RUNNER_TEMP 'reimei-test.vhd'
+          "create vdisk file=`"$vhd`" maximum=700 type=expandable`r`nattach vdisk" | Set-Content dp.txt -Encoding ascii
+          diskpart /s dp.txt
+          $disk = (Get-DiskImage -ImagePath $vhd | Get-Disk).Number
+          Write-Host "virtual disk is number $disk"
+
+          $log = Join-Path $PWD 'test-log.txt'
+          $p = Start-Process out\ReimeiUSBCreator.exe -ArgumentList '--write-test', 'http://127.0.0.1:8123/t.json', "$disk", "`"$log`"" -PassThru -Wait
+          if (Test-Path $log) { Get-Content $log }
+          if (Test-Path reimei-usb-creator-error.txt) { Get-Content reimei-usb-creator-error.txt }
+          Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "the app's write test failed with exit code $($p.ExitCode)" }
+
+          $root = (Select-String -Path $log -Pattern '^ROOT=(.*)$').Matches[0].Groups[1].Value
+          $vol = Get-Volume -DriveLetter $root[0]
+          Write-Host "volume: $($vol.FileSystem) label=$($vol.FileSystemLabel) size=$($vol.Size)"
+          if ($vol.FileSystem -ne 'FAT32' -or $vol.FileSystemLabel -ne 'REIMEI') { throw 'the drive is not FAT32 with the label REIMEI' }
+          $part = Get-Partition -DriveLetter $root[0]
+          Write-Host "partition: active=$($part.IsActive) style=$((Get-Disk -Number $disk).PartitionStyle)"
+          @'
+          import os, sys, filecmp
+          a, b = sys.argv[1], sys.argv[2]
+          want = sorted(os.path.relpath(os.path.join(d, f), a) for d, _, fs in os.walk(a) for f in fs)
+          got = sorted(os.path.relpath(os.path.join(d, f), b) for d, _, fs in os.walk(b) for f in fs if "System Volume Information" not in d)
+          assert want == got, (set(want) ^ set(got))
+          for rel in want:
+              assert filecmp.cmp(os.path.join(a, rel), os.path.join(b, rel), shallow=False), rel
+          assert b"LABEL=REIMEI " in open(os.path.join(b, "EFI/BOOT/grub.cfg"), "rb").read()
+          print(len(want), "files on the drive are identical to the source")
+          '@ -replace '(?m)^          ', '' | Set-Content compare.py
+          python compare.py sample $root
+
+      - name: Pictures of every screen
+        if: always()
+        shell: pwsh
+        run: |
+          $p = Start-Process out\ReimeiUSBCreator.exe -ArgumentList '--render', "`"$PWD\screens`"" -PassThru -Wait
+          Write-Host "render exit code $($p.ExitCode)"
+          Get-ChildItem screens -ErrorAction SilentlyContinue
+          if (Test-Path screens\error.txt) { Get-Content screens\error.txt }
+          if (Test-Path reimei-usb-creator-error.txt) { Get-Content reimei-usb-creator-error.txt }
+          New-Item -ItemType Directory -Force pub | Out-Null
+          Copy-Item screens\* pub -ErrorAction SilentlyContinue
+          Copy-Item test-log.txt pub -ErrorAction SilentlyContinue
+          Set-Location pub
+          git init -q -b ci-screens
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "USB Creator screens from run $env:GITHUB_RUN_ID" --allow-empty
+          git push -q -f "https://x-access-token:$($env:GH_TOKEN)@github.com/$($env:GITHUB_REPOSITORY).git" ci-screens
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Upload the app to the run's Artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ReimeiUSBCreator
+          path: out/ReimeiUSBCreator.exe
+          if-no-files-found: error
+
+      - name: Publish the app
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view usb-media >/dev/null 2>&1 || gh release create usb-media --latest=false \
+            --title "Reimei USB media" \
+            --notes "Files the Reimei USB Creator downloads, and the app itself (ReimeiUSBCreator.exe). The .part files are not meant to be downloaded by hand."
+          gh release upload usb-media out/ReimeiUSBCreator.exe --clobber

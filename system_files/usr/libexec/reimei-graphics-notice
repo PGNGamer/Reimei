@@ -1,0 +1,13 @@
+#!/usr/bin/bash
+# Tells the signed-in user once per session when the NVIDIA driver has been
+# downloaded and a restart will switch to it (see reimei-graphics-match).
+flag=/var/lib/reimei/graphics-restart-needed
+for _ in $(seq 1 90); do
+    if [[ -r "${flag}" ]]; then
+        notify-send --app-name="Reimei" --icon=reimei-logo --urgency=normal --expire-time=0 \
+            "Graphics driver ready" \
+            "Reimei downloaded the driver for this PC's graphics card. Restart the PC to start using it."
+        exit 0
+    fi
+    sleep 20
+done

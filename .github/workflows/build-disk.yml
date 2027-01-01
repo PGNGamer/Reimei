@@ -9,8 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: "Graphics cards this installer is for"
+        description: "Image packed in the installer. amd-intel is the one for everybody: it fetches the NVIDIA driver after install when the PC needs it. The others are for testing."
         required: true
+        default: amd-intel
         type: choice
         options:
           - amd-intel
@@ -33,7 +34,7 @@ jobs:
     name: Build ${{ inputs.variant }} installer
     runs-on: ubuntu-26.04
     permissions:
-      contents: read
+      contents: write   # to publish the USB Creator's download files as a release
       packages: read
 
     steps:
@@ -85,3 +86,45 @@ jobs:
           retention-days: 0
           compression-level: 0
           overwrite: true
+
+      # The USB Creator app for Windows downloads the installer as plain files (see
+      # installer/media/pack-usb.py). Only the everybody-installer is published.
+      - name: Pack the installer's files for the USB Creator
+        if: inputs.variant == 'amd-intel'
+        env:
+          ISO: ${{ steps.build.outputs.iso_path }}/${{ steps.build.outputs.iso_name }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xorriso
+          docker image prune -af >/dev/null 2>&1 || true
+          LABEL="$(xorriso -indev "${ISO}" -pvd_info 2>/dev/null | sed -n 's/^Volume Id *: *//p')"
+          echo "ISO label: ${LABEL}"
+          test -n "${LABEL}"
+          mkdir tree
+          sudo xorriso -osirrox on -indev "${ISO}" -extract / tree
+          sudo chown -R "$(id -u):$(id -g)" tree
+          chmod -R u+rwX tree
+          sudo rm -f "${ISO}"
+          python3 installer/media/pack-usb.py --tree tree --out usb-media \
+            --name "reimei-usb-${GITHUB_RUN_ID}" --manifest reimei-usb.json \
+            --variant all --image "${IMAGE_NAME}" --replace-label "${LABEL}" --delete-source
+          ls -la usb-media
+
+      - name: Publish the USB Creator's download files
+        if: inputs.variant == 'amd-intel'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release view usb-media >/dev/null 2>&1 || gh release create usb-media --latest=false \
+            --title "Reimei USB media" \
+            --notes "Files the Reimei USB Creator downloads, and the app itself (ReimeiUSBCreator.exe). The .part files are not meant to be downloaded by hand."
+          # parts first, then the list that points at them, then the previous build's parts
+          gh release upload usb-media usb-media/*.part* --clobber
+          gh release upload usb-media usb-media/reimei-usb.json --clobber
+          gh release view usb-media --json assets --jq '.assets[].name' \
+            | { grep -E '^reimei-usb-[0-9]+\.part[0-9]+$' || true; } \
+            | { grep -v "^reimei-usb-${GITHUB_RUN_ID}\." || true; } \
+            | while read -r old; do gh release delete-asset usb-media "${old}" -y; done

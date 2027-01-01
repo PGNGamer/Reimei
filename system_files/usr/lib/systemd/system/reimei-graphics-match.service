@@ -1,0 +1,8 @@
+[Unit]
+Description=Match the Reimei image to this PC's graphics card
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/reimei-graphics-match

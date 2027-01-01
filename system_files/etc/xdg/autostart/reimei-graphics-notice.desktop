@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Reimei graphics driver notice
+Exec=/usr/libexec/reimei-graphics-notice
+NoDisplay=true
+X-KDE-autostart-phase=2

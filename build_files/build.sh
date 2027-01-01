@@ -229,3 +229,11 @@ rm -f /etc/skel/.config/autostart/bazzite-portal.desktop
 ### 9. First-boot apps ########################################################
 
 systemctl enable nokaze-first-boot-apps.service
+
+### 10. One installer for every graphics card ##################################
+# The installer carries the AMD/Intel image. After the first start,
+# reimei-graphics-match looks at the PC's graphics card and, on an NVIDIA PC,
+# downloads the image with the right NVIDIA driver; a restart switches to it.
+# All three images carry this, so a PC also follows a later change of card.
+
+systemctl enable reimei-graphics-match.timer

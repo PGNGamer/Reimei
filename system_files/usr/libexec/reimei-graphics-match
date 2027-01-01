@@ -1,0 +1,87 @@
+#!/usr/bin/bash
+# One installer for every PC: Reimei is installed as the AMD/Intel image, and
+# this script moves the PC to the image with the right NVIDIA driver when it has
+# an NVIDIA card (and back, if the card is later removed). It runs shortly after
+# each start. The move is a download of the parts that differ, and takes effect
+# at the next restart; until then an NVIDIA card runs on the basic built-in driver.
+#
+#   reimei                 AMD and Intel graphics (no NVIDIA driver)
+#   reimei-nvidia          NVIDIA RTX and GTX 16-series and newer
+#   reimei-nvidia-legacy   NVIDIA GTX 900 and 10-series
+#
+# Only acts when the PC is on one of those three images from the same place,
+# so a PC that was deliberately moved to another image is left alone.
+set -u
+
+SYS="${REIMEI_SYS:-/sys}"
+STATE="${REIMEI_STATE:-/var/lib/reimei}"
+BOOTC="${REIMEI_BOOTC:-bootc}"
+
+log() { echo "reimei-graphics-match: $*"; }
+
+# Which image this PC's graphics cards call for.
+# NVIDIA's device numbers rise with each generation: 0x1340-0x1DFF are the
+# GTX 900 and 10 series (and their laptop and MX relatives), which need the
+# older driver; 0x1E00 and up are RTX and GTX 16-series and newer. Older cards
+# than that have no NVIDIA driver any more and stay on the built-in one.
+wanted_image() {
+    local dev class vendor id want="reimei"
+    for dev in "${SYS}"/bus/pci/devices/*; do
+        [[ -r "${dev}/class" && -r "${dev}/vendor" && -r "${dev}/device" ]] || continue
+        class="$(<"${dev}/class")"
+        [[ "${class}" == 0x03* ]] || continue          # display adapters only
+        vendor="$(<"${dev}/vendor")"
+        [[ "${vendor,,}" == "0x10de" ]] || continue     # NVIDIA
+        id=$(( $(<"${dev}/device") ))
+        if (( id >= 0x1E00 )); then
+            echo "reimei-nvidia"; return
+        elif (( id >= 0x1340 )); then
+            want="reimei-nvidia-legacy"
+        fi
+    done
+    echo "${want}"
+}
+
+current="$(${BOOTC} status --format=json 2>/dev/null | jq -r '.status.booted.image.image.image // empty' 2>/dev/null)"
+if [[ -z "${current}" ]]; then
+    log "cannot tell which image this PC runs; leaving it alone"
+    exit 0
+fi
+current="${current#docker://}"
+prefix="${current%/*}"
+name_tag="${current##*/}"
+name="${name_tag%%:*}"
+tag="latest"
+[[ "${name_tag}" == *:* ]] && tag="${name_tag#*:}"
+
+case "${name}" in
+    reimei|reimei-nvidia|reimei-nvidia-legacy) ;;
+    *) log "this PC runs ${current}, not a standard Reimei image; leaving it alone"; exit 0 ;;
+esac
+
+want="$(wanted_image)"
+mkdir -p "${STATE}"
+
+if [[ "${want}" == "${name}" ]]; then
+    rm -f "${STATE}/graphics-restart-needed"
+    log "${name} already matches this PC's graphics"
+    exit 0
+fi
+
+target="${prefix}/${want}:${tag}"
+staged="$(${BOOTC} status --format=json 2>/dev/null | jq -r '.status.staged.image.image.image // empty' 2>/dev/null)"
+if [[ "${staged#docker://}" == "${target}" ]]; then
+    echo "${want}" > "${STATE}/graphics-restart-needed"
+    log "${target} is downloaded and waits for a restart"
+    exit 0
+fi
+
+log "this PC's graphics call for ${want}; it runs ${name}. Downloading ${target}"
+if ${BOOTC} switch "${target}"; then
+    echo "${want}" > "${STATE}/graphics-restart-needed"
+    chmod 0644 "${STATE}/graphics-restart-needed"
+    log "done; it takes effect at the next restart"
+    exit 0
+fi
+log "the download did not finish (no internet yet?); it is tried again later"
+exit 1

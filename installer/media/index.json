@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "_about": "The Reimei USB Creator reads this file to learn where the downloads are. To move them to another server, change the manifest address here (the parts are fetched from beside the manifest, or from base_url inside it).",
+  "variants": {
+    "all": {
+      "name": "Reimei",
+      "manifest": "https://github.com/PGNGamer/Reimei/releases/download/usb-media/reimei-usb.json"
+    }
+  }
+}

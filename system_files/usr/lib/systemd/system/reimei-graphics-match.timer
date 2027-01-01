@@ -1,0 +1,11 @@
+[Unit]
+Description=Check that the Reimei image matches this PC's graphics card
+
+[Timer]
+# shortly after each start, then again every so often until it has worked
+# (the first start of a new PC is usually offline until Wi-Fi is set up)
+OnBootSec=90s
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target

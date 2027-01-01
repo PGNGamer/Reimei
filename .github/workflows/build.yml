@@ -15,6 +15,7 @@ on:
       - 'branding/**'
       - 'tools/**'
       - '.github/workflows/build-disk.yml'
+      - '.github/workflows/build-usb-creator.yml'
   workflow_dispatch:
 
 env:
