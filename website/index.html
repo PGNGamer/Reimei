@@ -115,7 +115,7 @@ h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-he
         <a class="btn ghost" href="#install">How to install</a>
       </div>
       <ul class="facts">
-        <li>7.1 GB download</li>
+        <li>About 7 GB download</li>
         <li>USB drive of 16 GB or more</li>
         <li>AMD, Intel and NVIDIA graphics</li>
         <li>Preview release</li>
@@ -174,7 +174,7 @@ h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-he
       <article class="card" data-see>
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 7V5M12 7V5M17 7V5M7 19v-2M12 19v-2M17 19v-2M9 12h6"/></svg>
         <h3>One installer, every graphics card</h3>
-        <p>The automatic choice works on any PC and fetches the NVIDIA driver after the first start. Or pick your NVIDIA card in the USB Creator and the driver is ready from the first start.</p>
+        <p>Tell the USB Creator which card the PC has and the right driver is ready from the first start. Not sure? That choice works on any PC and fetches the NVIDIA driver afterwards if one is needed.</p>
       </article>
       <article class="card" data-see>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/></svg>
@@ -184,7 +184,17 @@ h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-he
       <article class="card" data-see>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>
         <h3>A first start you already know</h3>
-        <p>The installer asks one thing: which drive. On the first start you create your account, then Reimei Setup walks you through wallpaper, colours and extra apps.</p>
+        <p>The installer asks one thing: which drive. On the first start you connect to Wi-Fi and create your account, Reimei fetches updates and drivers, and Reimei Setup walks you through wallpaper, colours and extra apps.</p>
+      </article>
+      <article class="card wide" data-see>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M7 13l3-3 2 2 4-4"/></svg>
+        <h3>A desktop of its own</h3>
+        <p>A floating dock holds your apps, with the clock and status icons beside it. The Reimei Task Manager shows what is running, live processor, memory, graphics and network use, and a page with the PC's specs. It opens with Ctrl+Shift+Esc.</p>
+      </article>
+      <article class="card" data-see>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.8 3 2.8 15 0 18M12 3c-2.8 3-2.8 15 0 18"/></svg>
+        <h3>Firefox included</h3>
+        <p>The browser is part of the system, so it is there from the first start and updates along with it.</p>
       </article>
     </div>
   </div>
@@ -248,10 +258,10 @@ h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-he
     <div class="install">
       <div>
         <ol class="steps" role="tablist" aria-label="Install steps">
-          <li><button role="tab" aria-selected="true" data-shot="assets/creator-1.png"><div><h3>Run the USB Creator</h3><p>Download it and open it on a Windows PC, then choose the graphics driver: automatic, or one with NVIDIA's driver built in. Windows may show a “Windows protected your PC” notice, because the app is new: choose More info, then Run anyway.</p></div></button></li>
+          <li><button role="tab" aria-selected="true" data-shot="assets/creator-1.png"><div><h3>Run the USB Creator</h3><p>Download it and open it on a Windows PC, then say which graphics card the PC has, so the right driver is on the drive. Windows may show a “Windows protected your PC” notice, because the app is new: choose More info, then Run anyway.</p></div></button></li>
           <li><button role="tab" aria-selected="false" data-shot="assets/creator-2.png"><div><h3>Choose the USB drive</h3><p>Pick a drive of 16 GB or more and confirm. Everything on that drive is erased.</p></div></button></li>
-          <li><button role="tab" aria-selected="false" data-shot="assets/creator-3.png"><div><h3>Wait for the download and copy</h3><p>7.1 GB comes down and is checked before the drive is touched. A cut-off download picks up where it stopped.</p></div></button></li>
-          <li><button role="tab" aria-selected="false" data-shot="assets/creator-4.png"><div><h3>Start the PC from the drive</h3><p>Plug it into the PC that gets Reimei, open the boot menu (often F12, F11, F9 or Esc) and follow the installer. It erases the drive you install to.</p></div></button></li>
+          <li><button role="tab" aria-selected="false" data-shot="assets/creator-3.png"><div><h3>Wait for the download and copy</h3><p>About 7 GB comes down and is checked before the drive is touched. A cut-off download picks up where it stopped.</p></div></button></li>
+          <li><button role="tab" aria-selected="false" data-shot="assets/creator-4.png"><div><h3>Start the PC from the drive</h3><p>Plug it into the PC that gets Reimei, open the boot menu (often F12, F11, F9 or Esc) and follow the installer. It erases the drive you install to. On its first start, Reimei helps you connect to Wi-Fi and create your account.</p></div></button></li>
         </ol>
         <div class="getit">
           <a class="btn primary" data-dl="creator" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>Download USB Creator for Windows</a>
@@ -329,7 +339,7 @@ h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-he
     <div class="faq">
       <details open><summary>Do I need to know Linux?</summary><p>No. You install it, create an account and sign in to your game stores. Apps come from a store app, and updates happen by themselves.</p></details>
       <details><summary>Will my games work?</summary><p>Most Windows games on Steam run through Proton, and many outside Steam run through Heroic or by opening their installer. The main exception is games whose anti-cheat blocks Linux. ProtonDB lists how each game runs.</p></details>
-      <details><summary>What happens on a PC with an NVIDIA card?</summary><p>With the automatic choice, Reimei starts on a basic driver; once the PC is online it downloads the version with NVIDIA's driver and shows a notice, and after one restart the card runs at full speed. To skip that, choose your NVIDIA card in the USB Creator and the driver is on the USB drive. Cards older than the GTX 900 series stay on the basic driver, because NVIDIA no longer supports them.</p></details>
+      <details><summary>What happens on a PC with an NVIDIA card?</summary><p>If you choose “not sure” in the USB Creator, Reimei starts on a basic driver; once the PC is online it downloads the version with NVIDIA's driver and shows a notice, and after one restart the card runs at full speed. To skip that, choose your NVIDIA card in the USB Creator and the driver is on the USB drive. Cards older than the GTX 900 series stay on the basic driver, because NVIDIA no longer supports them.</p></details>
       <details><summary>How do updates work?</summary><p>A new system version is built every day with the latest security fixes. Your PC downloads it in the background and uses it from the next restart. The previous version stays in the boot menu in case you need to go back.</p></details>
       <details><summary>Why does Windows warn about the USB Creator?</summary><p>Windows shows that notice for apps it has not seen often, and the USB Creator is new and not yet code-signed. Its source is public, and it is built and tested on GitHub.</p></details>
       <details><summary>What is Reimei built on?</summary><p>On Bazzite, which builds on Fedora Linux, with KDE Plasma as the desktop. Reimei adds its own installer, first-start setup, look, Windows program support and graphics-card matching.</p></details>
