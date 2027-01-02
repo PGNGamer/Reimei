@@ -107,6 +107,8 @@ jobs:
           ISO: ${{ steps.build.outputs.iso_path }}/${{ steps.build.outputs.iso_name }}
           IMAGE_TEST_DIR: /var/tmp/test-iso
           GRAPHICS: ${{ inputs.variant }}
+          # The ISO for everybody is tried on a PC with Secure Boot on, the others without
+          SECURE_BOOT: ${{ inputs.variant == 'amd-intel' && '1' || '' }}
         run: |
           sudo docker image prune --all --force >/dev/null 2>&1 || true
           ls -la "${ISO}"

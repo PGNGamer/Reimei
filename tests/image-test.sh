@@ -21,6 +21,7 @@
 #       The installer. Starts the ISO as a person would, goes through Reimei's
 #       installer screens with the keyboard, installs onto an empty virtual
 #       drive, starts the installed PC and checks it like a new PC.
+#       SECURE_BOOT=1 does all that on a PC that has Secure Boot on.
 #
 # Pictures of the screen are saved in the work folder (screens/) and printed
 # into the log as text, so a build log alone shows what the PC showed.
@@ -784,8 +785,29 @@ VM
 # way a user does it, blue screen included, and the driver must be let in. There
 # is no NVIDIA card here: a driver that was let in says "No such device".
 
+# What a person does on the blue screen (shim's "MOK management")
+confirm_key_on_blue_screen() {
+    local stage
+    screenshot "sb-1-menu"
+    for stage in "2-enroll" "3-continue" "4-yes"; do
+        press down ret
+        screenshot "sb-${stage}"
+    done
+    press r e i m e i ret
+    screenshot "sb-5-done"
+    press ret
+}
+
+# Firmware that enforces Secure Boot and trusts Microsoft's keys, like a bought PC.
+# Its settings as they come from the factory are left in factory.fd.
+secure_boot_firmware() {
+    FIRMWARE="$(first_file /usr/share/OVMF/OVMF_CODE_4M.secboot.fd /usr/share/OVMF/OVMF_CODE_4M.ms.fd)"
+    MACHINE=(-machine "q35,smm=on" -global "driver=cfi.pflash01,property=secure,value=on")
+    cp -f "$(first_file /usr/share/OVMF/OVMF_VARS_4M.ms.fd)" "${WORK}/factory.fd"
+}
+
 secure_boot_pc() {
-    local certificate=/usr/share/reimei/secure-boot/reimei.der driver kernel_signer answer waited stage
+    local certificate=/usr/share/reimei/secure-boot/reimei.der driver kernel_signer answer waited
     driver="$(vm 'modinfo -F signer nvidia' 2>/dev/null || :)"
     if [[ -z "${driver}" ]]; then
         if [[ -n "${SECURE_BOOT_KEYS:-}" ]]; then
@@ -805,10 +827,7 @@ secure_boot_pc() {
     if ! command -v virt-fw-vars >/dev/null; then
         sudo apt-get install -y -qq --no-install-recommends python3-virt-firmware >/dev/null
     fi
-    # Firmware that enforces Secure Boot and trusts Microsoft's keys, like a bought PC
-    FIRMWARE="$(first_file /usr/share/OVMF/OVMF_CODE_4M.secboot.fd /usr/share/OVMF/OVMF_CODE_4M.ms.fd)"
-    MACHINE=(-machine "q35,smm=on" -global "driver=cfi.pflash01,property=secure,value=on")
-    cp -f "$(first_file /usr/share/OVMF/OVMF_VARS_4M.ms.fd)" "${WORK}/factory.fd"
+    secure_boot_firmware
     # With Reimei's own kernel the PC needs that kernel's key to start at all
     kernel_signer="$(vm cat /usr/share/reimei/kernel-signer 2>/dev/null || :)"
     if [[ "${kernel_signer}" =~ ^[0-9a-f]{64}$ ]]; then
@@ -854,16 +873,8 @@ secure_boot_pc() {
         vm systemctl reboot || :
         waited=0
         while vm true 2>/dev/null && ((waited < 120)); do sleep 2; waited=$((waited + 2)); done
-        # "Press any key to perform MOK management": shown for 10 seconds only
-        for _ in $(seq 1 15); do press x; done
-        screenshot "sb-1-menu"
-        for stage in "2-enroll" "3-continue" "4-yes"; do
-            press down ret
-            screenshot "sb-${stage}"
-        done
-        press r e i m e i ret
-        screenshot "sb-5-done"
-        press ret
+        sleep 45
+        confirm_key_on_blue_screen
         if ! wait_for_vm 600; then
             echo "  FAIL  the PC did not start again after the blue screen"
             failed=1
@@ -883,9 +894,15 @@ iso_pc() {
     sudo rm -f "${DISK}"
     truncate -s 64G "${DISK}"
 
+    if [[ -n "${SECURE_BOOT:-}" ]]; then
+        echo "The PC has Secure Boot on"
+        secure_boot_firmware
+        cp -f "${WORK}/factory.fd" "${WORK}/vars.fd"
+    fi
+
     # 1. Start from the disc, as a person does.
     echo "The installer as a person meets it:"
-    start_vm "${disc[@]}" -no-reboot
+    SAME_PC="${SECURE_BOOT:-}" start_vm "${disc[@]}" -no-reboot
     sleep 15
     screenshot "iso-1-boot-menu"
     # Enter: take the boot menu's own choice now instead of waiting out its countdown.
@@ -938,6 +955,12 @@ iso_pc() {
         if ((waited == 120)) || ((waited % 600 == 0)); then
             screenshot "iso-5-installing-after-$((waited / 60))min"
         fi
+        # With Secure Boot on, the last screen explains the blue screen and waits for its
+        # "Restart the PC" button, which is selected. Before that, Enter does nothing.
+        if [[ -n "${SECURE_BOOT:-}" ]] && ((waited >= 300 && waited % 60 == 0)); then
+            screenshot "iso-6-last-screen"
+            press ret
+        fi
         if ((waited >= 3600)); then
             echo "  FAIL  the installation was not finished after an hour"
             screenshot "iso-6-not-finished"
@@ -955,7 +978,20 @@ iso_pc() {
     SAME_PC=1 start_vm \
         -smbios "type=11,value=io.systemd.credential.binary:systemd.unit-dropin.multi-user.target~image-test=$(printf '[Unit]\nWants=sshd.service\n' | base64 -w 0)" \
         -smbios "type=11,value=io.systemd.credential.binary:systemd.unit-dropin.reimei-first-boot-apps.service~image-test=$(printf '[Unit]\nConditionPathExists=/nowhere\n' | base64 -w 0)"
+    if [[ -n "${SECURE_BOOT:-}" ]]; then
+        echo "The installed PC asks for the confirmation of Reimei's key:"
+        sleep 40
+        confirm_key_on_blue_screen
+    fi
     wait_for_vm 900 || { failed=1; return 0; }
+    if [[ -n "${SECURE_BOOT:-}" ]]; then
+        if [[ "$(vm mokutil --sb-state 2>&1 || :)" == *"SecureBoot enabled"* && "$(vm /usr/libexec/reimei-secure-boot-key status 2>&1 || :)" == enrolled ]]; then
+            echo "  ok    Secure Boot is on, and the PC trusts Reimei's key"
+        else
+            echo "  FAIL  Secure Boot is not on, or the PC does not trust Reimei's key"
+            failed=1
+        fi
+    fi
     # Where it will look for updates: the public address, not the disc it came from
     local follows
     follows="$(vm bootc status --format=json 2>/dev/null | jq -r '.status.booted.image.image | "\(.transport) \(.image)"' 2>/dev/null || :)"

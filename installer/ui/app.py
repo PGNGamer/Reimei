@@ -30,6 +30,9 @@ DEFAULTS_KS = "/usr/share/anaconda/interactive-defaults.ks"
 # output to OUT, and writes Anaconda's exit code to EXIT.
 RUN_DIR = Path(os.environ.get("REIMEI_RUN_DIR", "/run/reimei-installer"))
 GO, OUT, EXIT, FALLBACK = RUN_DIR / "go", RUN_DIR / "anaconda.out", RUN_DIR / "anaconda.exit", RUN_DIR / "fallback"
+# Tells the start script that the person restarts the PC, not the script
+SECURE_BOOT = RUN_DIR / "secure-boot"
+EFIVARS = Path(os.environ.get("REIMEI_EFIVARS", "/sys/firmware/efi/efivars"))
 MIN_DISK_BYTES = 50 * 1000 ** 3
 
 def run(command):
@@ -191,6 +194,18 @@ def graphics_accelerated(sysfs="/sys", dri_dirs=("/usr/lib64/dri", "/usr/lib64/g
     return have_mesa and bool(drivers & {"i915", "xe", "amdgpu"}) and not (drivers - {"i915", "xe", "amdgpu", "nouveau", "simple-framebuffer"})
 
 
+def secure_boot_on():
+    """True when this PC only starts software that it was told to trust. Then it asks at
+    its first start to confirm Reimei's key, and the person has to know what to do."""
+    def setting(name):
+        try:
+            return (EFIVARS / name).read_bytes()[4:5]   # the first four bytes are attributes
+        except OSError:
+            return b""
+    return (setting("SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c") == b"\x01"
+            and setting("MokSBStateRT-605dab50-e046-4300-abb6-3dd810dd8b23") != b"\x01")
+
+
 class Installer:
     """Everything the page may ask for. `emit` sends a message back to the page."""
 
@@ -214,7 +229,7 @@ class Installer:
             self.installing = False
             code = EXIT.read_text().strip()
             if code == "0":
-                message = {"type": "done"}
+                message = {"type": "done", "secure_boot": SECURE_BOOT.exists()}
             else:
                 lines = [ANSI.sub("", line).rstrip() for line in text.splitlines() if line.strip()]
                 message = {"type": "failed", "code": code, "lines": lines[-12:]}
@@ -245,6 +260,8 @@ class Installer:
         elif action == "start":      # the page shows its progress screen; the start script runs Anaconda
             if self.disk and not self.installing and not GO.exists():
                 RUN_DIR.mkdir(parents=True, exist_ok=True)
+                if secure_boot_on():
+                    SECURE_BOOT.write_text("on\n")
                 GO.write_text("go\n")
                 self.installing = True
         elif action == "fallback":   # the hidden install failed; try again with Anaconda's own screen

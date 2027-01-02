@@ -22,6 +22,16 @@ replace "/Reimei:" "/@REIMEI_IMAGE@:" usr/share/anaconda/post-scripts/install_co
 ## Stop the build if that did not happen: PCs would never get an update
 runcmd grep -q "/@REIMEI_IMAGE@:" ${root}/usr/share/anaconda/post-scripts/install_configure_upgrades.ks
 
+## Secure Boot: Reimei's kernel is signed with a key of its own. On a PC that has Secure
+## Boot on, ask for that key at the end of the installation; the PC then asks the person
+## to confirm it on a blue screen at its first start. Does nothing on other PCs.
+append usr/share/anaconda/post-scripts/reimei_secure_boot.ks "%post --log=/root/reimei-secure-boot.log"
+append usr/share/anaconda/post-scripts/reimei_secure_boot.ks "/usr/libexec/reimei-secure-boot-key status"
+append usr/share/anaconda/post-scripts/reimei_secure_boot.ks "/usr/libexec/reimei-secure-boot-key enroll"
+append usr/share/anaconda/post-scripts/reimei_secure_boot.ks "/usr/libexec/reimei-secure-boot-key status"
+append usr/share/anaconda/post-scripts/reimei_secure_boot.ks "%end"
+append usr/share/anaconda/interactive-defaults.ks "%include /usr/share/anaconda/post-scripts/reimei_secure_boot.ks"
+
 ## Accounts: Fedora's KDE installer does not ask for a user, because the first-start
 ## setup on the installed PC (plasma-setup) does. Reimei ships that first-start setup,
 ## so the installer is left as Fedora has it.

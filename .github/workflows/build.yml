@@ -182,6 +182,7 @@ jobs:
         if: matrix.graphics == 'amd-intel' && hashFiles('tests/boot-test.sh') != ''
         env:
           BOOT_TEST_DIR: /var/tmp/test-boot
+          REQUIRE_REIMEI_KERNEL: "1"
         run: |
           tests/boot-test.sh "localhost/${IMAGE}:${RELEASE_TAG}"
           sudo rm -rf /var/tmp/test-boot
