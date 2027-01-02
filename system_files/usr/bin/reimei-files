@@ -661,7 +661,7 @@ def save_settings(settings):
 def places():
     """The folders at the top of the sidebar: only the ones that exist."""
     found = [["Home", home(), "home"]]
-    names = {"DESKTOP": ("Desktop", "desktop"), "DOCUMENTS": ("Documents", "documents"), "DOWNLOAD": ("Downloads", "downloads"),
+    names = {"DOCUMENTS": ("Documents", "documents"), "DOWNLOAD": ("Downloads", "downloads"),
              "MUSIC": ("Music", "music"), "PICTURES": ("Pictures", "pictures"), "VIDEOS": ("Videos", "videos")}
     folders = {}
     try:

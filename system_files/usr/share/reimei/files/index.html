@@ -173,7 +173,6 @@ svg.line { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-w
     <symbol id="l-new" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.5 13.5h5"/></symbol>
     <symbol id="l-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
     <symbol id="l-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></symbol>
-    <symbol id="l-desktop" viewBox="0 0 24 24"><path d="M3 5h18v11H3zM9 20h6M12 16v4"/></symbol>
     <symbol id="l-documents" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></symbol>
     <symbol id="l-downloads" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
     <symbol id="l-music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"/></symbol>
@@ -964,7 +963,7 @@ const demoTree = {
 function demo(action, data) {
   const list = path => (demoTree[path] || []).map(([n, d, s, x], i) => Object.assign({ n, m: Math.floor(Date.now() / 1000) - i * 52000 - 400 }, d ? { d: 1 } : { s }, x ? { x: 1 } : {}));
   if (action === "start") return { home: "/home/you", start: "/home/you/Downloads", settings,
-    places: [["Home", "/home/you", "home"], ["Desktop", "/home/you/Desktop", "desktop"], ["Documents", "/home/you/Documents", "documents"], ["Downloads", "/home/you/Downloads", "downloads"], ["Music", "/home/you/Music", "music"], ["Pictures", "/home/you/Pictures", "pictures"], ["Videos", "/home/you/Videos", "videos"]],
+    places: [["Home", "/home/you", "home"], ["Documents", "/home/you/Documents", "documents"], ["Downloads", "/home/you/Downloads", "downloads"], ["Music", "/home/you/Music", "music"], ["Pictures", "/home/you/Pictures", "pictures"], ["Videos", "/home/you/Videos", "videos"]],
     drives: [{ name: "Reimei", path: "/", system: true, total: 500e9, free: 212e9 }, { name: "Games", path: "/run/media/you/Games", device: "/dev/sdb1", total: 1000e9, free: 90e9 }, { name: "USB STICK", path: "/run/media/you/USB", device: "/dev/sdc1", removable: true, total: 32e9, free: 20e9 }, { name: "Windows", path: "", device: "/dev/sda3", total: 250e9, free: 0 }] };
   if (action === "list") return data.path === TRASH ? { path: TRASH, items: [{ n: "old-save.zip", key: "/t/old-save.zip", from: "/home/you/Documents/old-save.zip", s: 1200000, m: Math.floor(Date.now() / 1000) - 90000 }], writable: false }
     : { path: data.path, items: list(data.path), writable: true, total: 500e9, free: 212e9 };
