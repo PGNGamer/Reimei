@@ -178,7 +178,11 @@ class Updater:
         code = self._stream(["/usr/libexec/reimei-graphics-match"], "drivers")
         if not self.stopped and not update_staged(self.run):
             self.emit({"type": "update", "phase": "updates", "detail": "Checking for updates"})
-            code = self._stream(["bootc", "upgrade"], "updates")
+            # 10: this PC would not start the newest version, because Secure Boot is on
+            if self.run(["/usr/libexec/reimei-secure-boot-check"], timeout=150)[0] == 10:
+                code = 0
+            else:
+                code = self._stream(["bootc", "upgrade"], "updates")
         restart = update_staged(self.run)
         self.emit({"type": "update", "phase": "done", "restart": restart, "stopped": self.stopped,
                    "problem": "" if code == 0 or restart or self.stopped else "The check could not finish. Reimei tries again by itself later."})

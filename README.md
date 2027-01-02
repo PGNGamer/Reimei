@@ -118,7 +118,7 @@ Each extra app shows a plain pictogram. When the PC is online, the window looks 
 ## Updates and security
 
 - **The images are rebuilt every day.** The build workflow runs daily and starts from Fedora's current image, so each build carries whatever security fixes Fedora has released: kernel, graphics drivers, system libraries and the rest. Steam, the NVIDIA driver, GE-Proton, umu-launcher and Firefox are refreshed in the same build.
-- **A build is published only after it has been tried.** Each build is installed into a virtual PC and checked, and a virtual PC running the version that is published today is updated to the new one and checked again: the account, the files and the installed apps have to survive. If any of that fails, nothing is published.
+- **A build is published only after it has been tried.** Each build is installed into a virtual PC and checked, and virtual PCs running the version that is published today and the last one from before Reimei's own base are updated to the new one and checked again: the account, the files and the installed apps have to survive. If any of that fails, nothing is published.
 - **PCs update themselves.** Reimei's updater (`reimei-update`) looks for updates a quarter of an hour after the PC starts and every six hours after that. It downloads the new system in the background, which takes over at the next restart, and updates the apps from Flathub. It waits while a laptop's battery is low or the connection is metered, and catches up soon after. Nobody has to press anything.
 - **A bad update can be undone.** The previous version stays on the PC and can be chosen from the boot menu.
 - **What it depends on.** Fixes arrive when Fedora ships them (and, for Steam, codecs and the NVIDIA driver, when RPM Fusion does). If the daily build fails, PCs simply stay on the last good version until it is fixed; GitHub emails the repository owner when a run fails. The workflow also keeps its own schedule alive, because GitHub otherwise pauses scheduled runs in a repository that has had no activity for 60 days.
@@ -177,6 +177,7 @@ sudo bootc switch ghcr.io/pgngamer/reimei-nvidia-legacy:latest
 
 - **AMD and Intel graphics:** Secure Boot can stay on. The image uses Fedora's kernel, which is signed with a key PCs already trust.
 - **NVIDIA graphics:** switch Secure Boot off in the BIOS for now. The NVIDIA driver's kernel part is compiled during Reimei's build and is not signed yet, and with Secure Boot on the kernel refuses to load it: the screen then runs on a basic driver that is too slow for games. Signing it with a key of Reimei's own, enrolled once on each PC, is planned together with Reimei's own kernel.
+- **If a version cannot start with Secure Boot on** (an image says whose key its kernel is signed with in its `org.reimei.kernel-signer` label), a PC that has it on does not download that version. It keeps running the one it has, its apps are still updated, and the user gets a message about it.
 
 ## Changing it
 

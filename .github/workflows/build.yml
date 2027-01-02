@@ -2,8 +2,8 @@
 name: Build Reimei
 
 # Builds the three Reimei images (one per graphics driver), starts the AMD/Intel
-# one in a virtual PC and checks it, checks that a PC running the image that is
-# published today can update to the new one, and only then publishes all three.
+# one in a virtual PC and checks it, checks that a PC running an earlier version
+# can update to the new one, and only then publishes all three.
 # If anything fails nothing is published, and installed PCs stay on the last
 # good version.
 
@@ -53,12 +53,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # "from" is the version that the PC in the update test starts with: the one
+          # published now, or the last one that was built on Bazzite, for PCs that
+          # have been off since then
           - image: reimei
             graphics: amd-intel
+            from: latest
           - image: reimei-nvidia
             graphics: nvidia
+            from: 20270102-71d9d8e
           - image: reimei-nvidia-legacy
             graphics: nvidia-legacy
+            from: latest
 
     env:
       IMAGE: ${{ matrix.image }}
@@ -164,17 +170,18 @@ jobs:
           tests/image-test.sh "localhost/${IMAGE}:${RELEASE_TAG}"
           sudo rm -f /var/tmp/test-new/disk.raw
 
-      # A PC running the image that is published right now must be able to
+      # A PC running an earlier version (see "from" above) must be able to
       # update to this one and keep its account, files and apps.
-      - name: "PC in use: update from the published image, check nothing is lost"
+      - name: "PC in use: update from an earlier version, check nothing is lost"
         env:
           IMAGE_TEST_DIR: /var/tmp/test-update
+          FROM_TAG: ${{ matrix.from }}
         run: |
-          published="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE}:${RELEASE_TAG}"
-          export UPDATE_ADDRESS="${published}"
-          tests/image-test.sh --from "${published}" "localhost/${IMAGE}:${RELEASE_TAG}"
+          address="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE}"
+          export UPDATE_ADDRESS="${address}:${RELEASE_TAG}"
+          tests/image-test.sh --from "${address}:${FROM_TAG}" "localhost/${IMAGE}:${RELEASE_TAG}"
           sudo rm -f /var/tmp/test-update/disk.raw
-          sudo podman rmi "${published}" >/dev/null 2>&1 || true
+          sudo podman rmi "${address}:${FROM_TAG}" >/dev/null 2>&1 || true
 
       - name: Keep the pictures of the virtual PC's screen
         if: always()
