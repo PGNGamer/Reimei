@@ -44,6 +44,8 @@ pub struct Thread {
     idle: bool,
     /// For a game thread: where it starts, its stack, its argument.
     pub start: (u64, u64, u64),
+    /// The game's own GS base. In the kernel it sits in the "swapped" register.
+    pub gs: u64,
 }
 
 #[repr(C)]
@@ -59,7 +61,10 @@ pub struct PerCpu {
     prev: *mut Thread,
     slice_end: u64,
     pub armed: u64,
-    cr3: u64,
+    pub cr3: AtomicU64,
+    gs: u64,
+    /// Set by another core that changed this game's page tables.
+    pub flush: AtomicBool,
     rq: SpinLock<VecDeque<*mut Thread>>,
     sleepers: SpinLock<Vec<(u64, u64, *mut Thread)>>,
     pub tss: arch::Tss,
@@ -110,6 +115,7 @@ pub unsafe fn new_cpu(id: u32, stack_top: u64) -> *mut PerCpu {
         result: AtomicI64::new(0),
         idle: true,
         start: (0, 0, 0),
+        gs: 0,
     }));
     let df = alloc::alloc::alloc(Layout::from_size_align_unchecked(4096, 16)) as u64;
     let mut tss: arch::Tss = core::mem::zeroed();
@@ -127,7 +133,9 @@ pub unsafe fn new_cpu(id: u32, stack_top: u64) -> *mut PerCpu {
         prev: idle,
         slice_end: 0,
         armed: u64::MAX,
-        cr3: paging::kernel_root(),
+        cr3: AtomicU64::new(paging::kernel_root()),
+        gs: 0,
+        flush: AtomicBool::new(false),
         rq: SpinLock::new(VecDeque::with_capacity(128)),
         sleepers: SpinLock::new(Vec::with_capacity(128)),
         tss,
@@ -157,6 +165,7 @@ pub unsafe fn new_thread(cr3: u64, proc: *const Process) -> *mut Thread {
         result: AtomicI64::new(0),
         idle: false,
         start: (0, 0, 0),
+        gs: 0,
     }))
 }
 pub unsafe fn free_thread(t: *mut Thread) {
@@ -250,8 +259,12 @@ pub unsafe fn schedule(requeue: bool) {
     (*c).prev = prev;
     (*c).kernel_rsp = (*next).kstack_top;
     (*c).tss.rsp0 = (*next).kstack_top;
-    if (*next).cr3 != (*c).cr3 {
-        (*c).cr3 = (*next).cr3;
+    if (*next).gs != (*c).gs {
+        (*c).gs = (*next).gs;
+        crate::cpu::wrmsr(0xC000_0102, (*next).gs);
+    }
+    if (*next).cr3 != (*c).cr3.load(SeqCst) {
+        (*c).cr3.store((*next).cr3, SeqCst);
         asm!("mov cr3, {}", in(reg) (*next).cr3, options(nostack, preserves_flags));
     }
     arch::switch_context(&raw mut (*prev).sp, (*next).sp);
@@ -356,6 +369,7 @@ pub unsafe fn tick(from_user: bool) {
         }
     }
     let c = percpu();
+    flush_if_asked(c);
     let now = rdtsc();
     let mut due = [(0u64, null_mut::<Thread>()); 16];
     let mut n = 0;
@@ -385,6 +399,46 @@ pub unsafe fn tick(from_user: bool) {
     } else {
         arm_timer();
     }
+}
+
+pub unsafe fn set_gs(base: u64) {
+    (*current()).gs = base;
+    (*percpu()).gs = base;
+    crate::cpu::wrmsr(0xC000_0102, base);
+}
+
+unsafe fn flush_if_asked(c: *mut PerCpu) {
+    if (*c).flush.load(SeqCst) {
+        asm!("mov {t}, cr3", "mov cr3, {t}", t = out(reg) _, options(nostack, preserves_flags));
+        (*c).flush.store(false, SeqCst);
+    }
+}
+static FLUSHING: AtomicBool = AtomicBool::new(false);
+/// Make every core that runs the game with these page tables forget its
+/// address translations. Returns when all have. The caller holds no lock: a
+/// core that is waiting for one cannot answer. A core inside a system call
+/// answers only when that is done, so memory freed after this is not in use.
+pub unsafe fn flush_game(root: u64) {
+    let me = percpu();
+    while FLUSHING.swap(true, SeqCst) {
+        flush_if_asked(me); // someone else may be waiting for this core
+        core::hint::spin_loop();
+    }
+    asm!("mov {t}, cr3", "mov cr3, {t}", t = out(reg) _, options(nostack, preserves_flags));
+    for id in 0..ncpu() {
+        let c = cpu(id);
+        if c != me && (*c).cr3.load(SeqCst) == root {
+            (*c).flush.store(true, SeqCst);
+            apic::ipi((*c).apic_id, V_RESCHED);
+        }
+    }
+    for id in 0..ncpu() {
+        let c = cpu(id);
+        while c != me && (*c).flush.load(SeqCst) {
+            core::hint::spin_loop();
+        }
+    }
+    FLUSHING.store(false, SeqCst);
 }
 
 pub unsafe fn idle() -> ! {

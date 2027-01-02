@@ -94,8 +94,10 @@ struct File {
 
 #[derive(Clone, Copy)]
 pub struct BootFile {
-    pub name: [u8; 32],
-    pub data: &'static [u8],
+    /// "d/" and the path below \REIMEI\APPS, or "c/" and below \REIMEI\C.
+    pub path: &'static str,
+    /// None for a folder.
+    pub data: Option<&'static [u8]>,
 }
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Screen {
@@ -120,7 +122,7 @@ pub struct BootInfo {
     pub screen: Option<Screen>,
     pub rsdp: u64,
     pub image: (u64, u64),
-    pub files: [Option<BootFile>; 24],
+    pub files: &'static [BootFile],
     pub regions: &'static [MemRegion],
     /// Two pages below 1 MiB, for starting the other cores.
     pub low_pages: u64,
@@ -139,60 +141,118 @@ fn alloc(bs: &BootServices, bytes: usize) -> *mut u8 {
     addr as *mut u8
 }
 
-/// Read every file in a folder into memory.
-unsafe fn load_files(bs: &BootServices, device: Handle, out: &mut [Option<BootFile>]) {
-    let mut fs: *mut c_void = ptr::null_mut();
-    if (bs.handle_protocol)(device, &FILE_SYSTEM, &mut fs) != 0 {
-        return;
+const MAX_FILES: usize = 4096;
+const NAMES: usize = 256 * 1024;
+
+/// What was found on the boot disk, in plain memory: there is no heap yet.
+struct Found {
+    files: *mut BootFile,
+    count: usize,
+    names: *mut u8,
+    used: usize,
+}
+
+/// Write a firmware (UTF-16) name as UTF-8. Returns its length, or None if it
+/// does not fit.
+unsafe fn utf8_name(name: *const u16, out: *mut u8, room: usize) -> Option<usize> {
+    let mut len = 0;
+    let units = (0..255).map(|i| *name.add(i)).take_while(|&c| c != 0);
+    for c in char::decode_utf16(units) {
+        let c = c.unwrap_or('_');
+        let mut b = [0u8; 4];
+        let n = c.encode_utf8(&mut b).len();
+        if len + n > room {
+            return None;
+        }
+        ptr::copy_nonoverlapping(b.as_ptr(), out.add(len), n);
+        len += n;
     }
-    let (mut root, mut dir) = (ptr::null_mut::<File>(), ptr::null_mut::<File>());
-    let fs = fs as *mut FileSystem;
-    if ((*fs).open_volume)(fs, &mut root) != 0 {
-        return;
-    }
-    let mut path = [0u16; 16];
-    for (d, s) in path.iter_mut().zip(b"\\REIMEI\\APPS".iter()) {
-        *d = *s as u16;
-    }
-    if ((*root).open)(root, &mut dir, path.as_ptr(), 1, 0) != 0 {
-        return;
-    }
-    let mut count = 0;
+    Some(len)
+}
+
+/// Read a folder and everything below it into memory.
+unsafe fn load_dir(bs: &BootServices, dir: *mut File, prefix: &str, depth: u32, out: &mut Found) {
     let mut info = [0u64; 128];
-    while count < out.len() {
+    while out.count < MAX_FILES - 1 {
         let mut len = core::mem::size_of_val(&info);
         if ((*dir).read)(dir, &mut len, info.as_mut_ptr() as *mut u8) != 0 || len == 0 {
             break;
         }
         let size = info[1] as usize;
-        if info[9] & 0x10 != 0 || size == 0 {
+        let folder = info[9] & 0x10 != 0;
+        let wname = (info.as_ptr() as *const u16).add(40);
+        if *wname == b'.' as u16 {
+            continue; // ".", "..", and hidden files other systems leave behind
+        }
+        let start = out.names.add(out.used);
+        let sep = usize::from(!prefix.is_empty());
+        let room = NAMES - out.used;
+        if room < prefix.len() + sep {
+            break;
+        }
+        ptr::copy_nonoverlapping(prefix.as_ptr(), start, prefix.len());
+        if sep == 1 {
+            *start.add(prefix.len()) = b'/';
+        }
+        let at = prefix.len() + sep;
+        let Some(n) = utf8_name(wname, start.add(at), room - at) else { break };
+        if at + n > reimei_abi::PATH_MAX - 2 {
             continue;
         }
-        let wname = (info.as_ptr() as *const u16).add(40);
+        let path = core::str::from_utf8_unchecked(core::slice::from_raw_parts(start, at + n));
         let mut file = ptr::null_mut::<File>();
         if ((*dir).open)(dir, &mut file, wname, 1, 0) != 0 {
             continue;
         }
-        let buf = alloc(bs, size);
-        let mut got = size;
-        let st = ((*file).read)(file, &mut got, buf);
-        ((*file).close)(file);
-        if st != 0 || got != size {
-            continue;
-        }
-        let mut name = [0u8; 32];
-        for (i, c) in name.iter_mut().take(31).enumerate() {
-            let w = *wname.add(i);
-            if w == 0 {
-                break;
+        let mut data = None;
+        if !folder {
+            let buf = alloc(bs, size);
+            let mut got = size;
+            let st = ((*file).read)(file, &mut got, buf);
+            if st != 0 || got != size {
+                ((*file).close)(file);
+                continue;
             }
-            *c = if w < 128 { (w as u8).to_ascii_lowercase() } else { b'?' };
+            data = Some(core::slice::from_raw_parts(buf, size));
         }
-        out[count] = Some(BootFile { name, data: core::slice::from_raw_parts(buf, size) });
-        count += 1;
+        out.used += at + n;
+        out.files.add(out.count).write(BootFile { path, data });
+        out.count += 1;
+        if folder && depth < 8 {
+            load_dir(bs, file, path, depth + 1, out);
+        }
+        ((*file).close)(file);
     }
+}
+
+/// Read the programs and the installed files into memory.
+unsafe fn load_files(bs: &BootServices, device: Handle) -> &'static [BootFile] {
+    let mut fs: *mut c_void = ptr::null_mut();
+    if (bs.handle_protocol)(device, &FILE_SYSTEM, &mut fs) != 0 {
+        return &[];
+    }
+    let (mut root, mut dir) = (ptr::null_mut::<File>(), ptr::null_mut::<File>());
+    let fs = fs as *mut FileSystem;
+    if ((*fs).open_volume)(fs, &mut root) != 0 {
+        return &[];
+    }
+    let files = alloc(bs, MAX_FILES * core::mem::size_of::<BootFile>()) as *mut BootFile;
+    let mut found = Found { files, count: 0, names: alloc(bs, NAMES), used: 0 };
+    for (drive, folder) in [("c", "\\REIMEI\\C"), ("d", "\\REIMEI\\APPS")] {
+        files.add(found.count).write(BootFile { path: drive, data: None });
+        found.count += 1;
+        let mut path = [0u16; 16];
+        for (d, s) in path.iter_mut().zip(folder.bytes()) {
+            *d = s as u16;
+        }
+        if ((*root).open)(root, &mut dir, path.as_ptr(), 1, 0) == 0 {
+            load_dir(bs, dir, drive, 0, &mut found);
+        }
+    }
+    let all = core::slice::from_raw_parts_mut(files, found.count);
     // Firmware returns files in disk order; keep the menu stable.
-    out[..count].sort_unstable_by_key(|f| f.map(|f| f.name));
+    all.sort_unstable_by_key(|f| f.path);
+    all
 }
 
 /// Collect what the kernel needs, then end the firmware's control of the machine.
@@ -219,8 +279,7 @@ pub unsafe fn take_over(image: Handle, st: *const SystemTable) -> BootInfo {
     }
     assert!((bs.handle_protocol)(image, &LOADED_IMAGE, &mut p) == 0);
     let li = &*(p as *const LoadedImage);
-    let mut files = [None; 24];
-    load_files(bs, li.device, &mut files);
+    let files = load_files(bs, li.device);
 
     let mut rsdp = 0;
     for i in 0..st.table_count {

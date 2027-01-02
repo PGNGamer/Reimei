@@ -293,7 +293,7 @@ extern "sysv64" fn interrupt_handler(f: &mut Frame) {
         match f.vector {
             0..=31 => {
                 if from_user {
-                    crate::user::fault(f)
+                    return crate::user::fault(f);
                 }
                 let cr2: u64;
                 asm!("mov {}, cr2", out(reg) cr2);

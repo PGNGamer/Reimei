@@ -10,7 +10,7 @@ use crate::paging::{self, user_to_phys, LENT, NX, U, W};
 use crate::sched::{self, Thread, DEAD};
 use crate::sync::{Global, SpinLock};
 use crate::uefi::BootFile;
-use crate::{cpu, log};
+use crate::{cpu, files, log};
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::arch::asm;
@@ -27,13 +27,18 @@ pub struct Process {
     heap_blocks: u64,
     next_core: u64,
     app: usize,
+    fault_handler: u64,
 }
 pub struct Apps {
-    pub files: [Option<BootFile>; 24],
+    pub files: [Option<BootFile>; MAX_APPS],
     pub count: usize,
     pub home: usize,
     pub autorun: Option<usize>,
+    /// The program that runs Windows programs.
+    pub windows: Option<usize>,
 }
+/// What the next program is told to run: path, a zero byte, arguments.
+pub static ARGS: SpinLock<([u8; ARGS_MAX], usize)> = SpinLock::new(([0; ARGS_MAX], 0));
 pub static APPS: Global<Apps> = Global::new();
 /// The running program, or 0. Also guards changes to its thread list and heap.
 static PROC: SpinLock<usize> = SpinLock::new(0);
@@ -73,10 +78,10 @@ pub unsafe fn boot_request() {
     REQUEST.store(a.autorun.unwrap_or(a.home) as i64, SeqCst);
 }
 
-unsafe fn user_copy(root: u64, mut va: u64, len: usize, mut f: impl FnMut(*mut u8, usize, usize)) -> bool {
+unsafe fn user_copy(root: u64, mut va: u64, len: usize, need: u64, mut f: impl FnMut(*mut u8, usize, usize)) -> bool {
     let mut done = 0;
     while done < len {
-        let Some(pa) = user_to_phys(root, va) else { return false };
+        let Some(pa) = paging::user_to_phys_for(root, va, need) else { return false };
         let n = ((PAGE - va % PAGE) as usize).min(len - done);
         f(pa as *mut u8, done, n);
         done += n;
@@ -86,10 +91,23 @@ unsafe fn user_copy(root: u64, mut va: u64, len: usize, mut f: impl FnMut(*mut u
 }
 unsafe fn user_read(root: u64, va: u64, out: &mut [u8]) -> bool {
     let dst = out.as_mut_ptr();
-    user_copy(root, va, out.len(), |p, at, n| core::ptr::copy_nonoverlapping(p, dst.add(at), n))
+    user_copy(root, va, out.len(), 0, |p, at, n| core::ptr::copy_nonoverlapping(p, dst.add(at), n))
 }
+/// Loading a program, which may go into memory it cannot write itself.
+unsafe fn user_load(root: u64, va: u64, src: &[u8]) -> bool {
+    user_copy(root, va, src.len(), 0, |p, at, n| core::ptr::copy_nonoverlapping(src.as_ptr().add(at), p, n))
+}
+
+/// Writing on a program's behalf, only where it could write itself.
 unsafe fn user_write(root: u64, va: u64, src: &[u8]) -> bool {
-    user_copy(root, va, src.len(), |p, at, n| core::ptr::copy_nonoverlapping(src.as_ptr().add(at), p, n))
+    user_copy(root, va, src.len(), W, |p, at, n| core::ptr::copy_nonoverlapping(src.as_ptr().add(at), p, n))
+}
+unsafe fn user_path(root: u64, va: u64, len: u64, buf: &mut [u8; PATH_MAX]) -> Option<&str> {
+    let b = buf.get_mut(..len as usize)?;
+    if !user_read(root, va, b) {
+        return None;
+    }
+    core::str::from_utf8(b).ok()
 }
 
 fn rd<const N: usize>(d: &[u8], at: usize) -> Option<[u8; N]> {
@@ -147,7 +165,7 @@ unsafe fn load_image(root: u64, d: &[u8]) -> Option<u64> {
             }
             page += PAGE;
         }
-        if !user_write(root, IMAGE_VA + va, d.get(off..off.checked_add(filesz)?)?) {
+        if !user_load(root, IMAGE_VA + va, d.get(off..off.checked_add(filesz)?)?) {
             return None;
         }
     }
@@ -170,7 +188,7 @@ unsafe fn load_image(root: u64, d: &[u8]) -> Option<u64> {
                 return None;
             }
             let (at, info, addend) = (r64(&e, 0)?, r64(&e, 8)?, r64(&e, 16)?);
-            if info as u32 != 8 || !user_write(root, IMAGE_VA + at, &IMAGE_VA.wrapping_add(addend).to_le_bytes()) {
+            if info as u32 != 8 || !user_load(root, IMAGE_VA + at, &IMAGE_VA.wrapping_add(addend).to_le_bytes()) {
                 return None;
             }
         }
@@ -238,6 +256,7 @@ unsafe fn spawn(p: &mut Process, rip: u64, arg: u64, hint: i64) -> i64 {
         p.next_core - 1
     });
     (*t).start = (rip, top - 8, arg);
+    (*t).gs = 0;
     sched::init_thread(t, user_entry, t as u64);
     sched::enqueue(t);
     i as i64
@@ -264,6 +283,156 @@ unsafe fn mem_grow(p: &mut Process, blocks: u64) -> i64 {
     start as i64
 }
 
+/// Page flags for a protection. Without any access the page stays, unreachable.
+fn prot_flags(prot: u64) -> u64 {
+    if prot & 7 == 0 {
+        return NX;
+    }
+    U | if prot & PROT_WRITE != 0 { W } else { 0 } | if prot & PROT_EXEC != 0 { 0 } else { NX }
+}
+fn map_range(va: u64, len: u64) -> bool {
+    va % PAGE == 0 && len % PAGE == 0 && len > 0 && len <= 64 << 20 && va >= MAP_VA && va < USER_END && len <= USER_END - va
+}
+unsafe fn mem_map(p: &Process, va: u64, len: u64, prot: u64) -> i64 {
+    if !map_range(va, len) {
+        return ERR_INVALID;
+    }
+    let (flags, end) = (prot_flags(prot), va + len);
+    let mut a = va;
+    while a < end {
+        let big = a % BLOCK == 0 && end - a >= BLOCK;
+        if let Some(level) = paging::mapped(p.root, a) {
+            let l = if big && level == 1 { 1 } else { 0 };
+            if paging::protect(p.root, a, l, flags).is_none() {
+                return ERR_NO_MEMORY;
+            }
+            a += if l == 1 { BLOCK } else { PAGE };
+            continue;
+        }
+        if mem::FRAMES.lock().free < 48 << 20 {
+            return ERR_NO_MEMORY;
+        }
+        if big && paging::block_free(p.root, a) {
+            if let Some(b) = mem::alloc_block() {
+                if paging::map_block(p.root, a, b, flags).is_none() {
+                    mem::free_block(b);
+                    return ERR_NO_MEMORY;
+                }
+                a += BLOCK;
+                continue;
+            }
+        }
+        let Some(f) = mem::alloc_page() else { return ERR_NO_MEMORY };
+        if paging::map_page(p.root, a, f, flags).is_none() {
+            mem::free_page(f);
+            return ERR_NO_MEMORY;
+        }
+        a += PAGE;
+    }
+    OK
+}
+unsafe fn mem_protect(p: &Process, va: u64, len: u64, prot: u64) -> i64 {
+    if !map_range(va, len) {
+        return ERR_INVALID;
+    }
+    let (flags, end) = (prot_flags(prot), va + len);
+    let mut a = va;
+    while a < end {
+        let Some(level) = paging::mapped(p.root, a) else { return ERR_INVALID };
+        let l = if level == 1 && a % BLOCK == 0 && end - a >= BLOCK { 1 } else { 0 };
+        if paging::protect(p.root, a, l, flags).is_none() {
+            return ERR_NO_MEMORY;
+        }
+        a += if l == 1 { BLOCK } else { PAGE };
+    }
+    OK
+}
+/// Take memory away. What was there goes to `gone`, to be freed once no core
+/// can reach it any more.
+unsafe fn mem_unmap(p: &Process, va: u64, len: u64, gone: &mut Vec<(u64, bool)>) -> i64 {
+    if !map_range(va, len) {
+        return ERR_INVALID;
+    }
+    if gone.try_reserve((len / PAGE) as usize).is_err() {
+        return ERR_NO_MEMORY;
+    }
+    let end = va + len;
+    let mut a = va;
+    while a < end {
+        let Some(level) = paging::mapped(p.root, a) else {
+            a += PAGE;
+            continue;
+        };
+        let l = if level == 1 && a % BLOCK == 0 && end - a >= BLOCK { 1 } else { 0 };
+        let Some(pa) = paging::unmap(p.root, a, l) else { return ERR_NO_MEMORY };
+        gone.push((pa, l == 1));
+        a += if l == 1 { BLOCK } else { PAGE };
+    }
+    OK
+}
+
+/// The system calls about files.
+unsafe fn file_call(root: u64, nr: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> i64 {
+    let (mut b0, mut b1) = ([0u8; PATH_MAX], [0u8; PATH_MAX]);
+    let write_info = |r: Result<FileInfo, i64>| match r {
+        Ok(i) => {
+            let b = core::slice::from_raw_parts(&i as *const _ as *const u8, core::mem::size_of::<FileInfo>());
+            if user_write(root, a2, b) {
+                OK
+            } else {
+                ERR_INVALID
+            }
+        }
+        Err(e) => e,
+    };
+    match nr {
+        sys::FILE_READ | sys::FILE_WRITE => {
+            let need = if nr == sys::FILE_READ { W } else { 0 };
+            if a3 > 1 << 20 {
+                return ERR_INVALID;
+            }
+            let mut done = 0u64;
+            while done < a3 {
+                let va = a2.wrapping_add(done);
+                let Some(pa) = paging::user_to_phys_for(root, va, need) else { return ERR_INVALID };
+                let n = (PAGE - va % PAGE).min(a3 - done) as usize;
+                let at = a1.saturating_add(done);
+                let r = if nr == sys::FILE_READ {
+                    files::read(a0 as u32, at, core::slice::from_raw_parts_mut(pa as *mut u8, n))
+                } else {
+                    files::write(a0 as u32, at, core::slice::from_raw_parts(pa as *const u8, n))
+                };
+                match r {
+                    Ok(m) => {
+                        done += m as u64;
+                        if m < n {
+                            break;
+                        }
+                    }
+                    Err(e) => return if done > 0 { done as i64 } else { e },
+                }
+            }
+            done as i64
+        }
+        sys::FILE_RESIZE => files::resize(a0 as u32, a1),
+        sys::FILE_SET_TIME => files::set_time(a0 as u32, a1),
+        sys::FILE_STAT_ID => write_info(files::stat_id(a0 as u32)),
+        _ => {
+            let Some(path) = user_path(root, a0, a1, &mut b0) else { return ERR_INVALID };
+            match nr {
+                sys::FILE_OPEN => files::open(path, a2),
+                sys::FILE_STAT => write_info(files::stat(path)),
+                sys::FILE_NEXT => write_info(files::next(path)),
+                sys::FILE_REMOVE => files::remove(path),
+                _ => match user_path(root, a2, a3, &mut b1) {
+                    Some(to) => files::rename(path, to),
+                    None => ERR_INVALID,
+                },
+            }
+        }
+    }
+}
+
 unsafe fn sys_log(p: &Process, ptr: u64, len: u64) -> i64 {
     let mut buf = [0u8; 400];
     let n = (len as usize).min(buf.len());
@@ -279,7 +448,7 @@ unsafe fn sys_log(p: &Process, ptr: u64, len: u64) -> i64 {
     OK
 }
 
-pub extern "sysv64" fn syscall(a0: u64, a1: u64, a2: u64, _a3: u64, nr: u64) -> i64 {
+pub extern "sysv64" fn syscall(a0: u64, a1: u64, a2: u64, a3: u64, nr: u64) -> i64 {
     unsafe {
         let p = (*sched::current()).proc as *mut Process;
         if (*p).dying.load(SeqCst) {
@@ -323,6 +492,65 @@ pub extern "sysv64" fn syscall(a0: u64, a1: u64, a2: u64, _a3: u64, nr: u64) -> 
                 request(a0 as i64, 0);
                 sched::exit_current()
             }
+            sys::MEM_MAP => {
+                let r = {
+                    let _g = PROC.lock();
+                    mem_map(&*p, a0, a1, a2)
+                };
+                // Pages that were there before may have lost rights.
+                sched::flush_game((*p).root);
+                shared().mem_free.store(mem::FRAMES.lock().free, SeqCst);
+                r
+            }
+            sys::MEM_PROTECT => {
+                let r = {
+                    let _g = PROC.lock();
+                    mem_protect(&*p, a0, a1, a2)
+                };
+                sched::flush_game((*p).root);
+                r
+            }
+            sys::MEM_UNMAP => {
+                let mut gone = Vec::new();
+                let r = {
+                    let _g = PROC.lock();
+                    mem_unmap(&*p, a0, a1, &mut gone)
+                };
+                sched::flush_game((*p).root);
+                for (pa, block) in gone {
+                    if block {
+                        mem::free_block(pa)
+                    } else {
+                        mem::free_page(pa)
+                    }
+                }
+                shared().mem_free.store(mem::FRAMES.lock().free, SeqCst);
+                r
+            }
+            sys::SET_GS if a0 < USER_END => {
+                sched::set_gs(a0);
+                OK
+            }
+            sys::FAULT_HANDLER if (USER_BASE..USER_END).contains(&a0) => {
+                (*p).fault_handler = a0;
+                OK
+            }
+            sys::FILE_OPEN..=sys::FILE_SET_TIME => file_call((*p).root, nr, a0, a1, a2, a3),
+            sys::RUN_WINDOWS => {
+                let n = (a1 + 1).saturating_add(a3) as usize;
+                let mut buf = [0u8; ARGS_MAX];
+                match APPS.get().windows {
+                    Some(w) if a1 < PATH_MAX as u64 && a3 < ARGS_MAX as u64 && n <= ARGS_MAX
+                        && user_read((*p).root, a0, &mut buf[..a1 as usize])
+                        && user_read((*p).root, a2, &mut buf[a1 as usize + 1..n]) =>
+                    {
+                        *ARGS.lock() = (buf, n);
+                        request(w as i64, 0);
+                        sched::exit_current()
+                    }
+                    _ => ERR_INVALID,
+                }
+            }
             sys::CORE_ID => (*sched::percpu()).id as i64,
             _ => ERR_INVALID,
         };
@@ -333,10 +561,35 @@ pub extern "sysv64" fn syscall(a0: u64, a1: u64, a2: u64, _a3: u64, nr: u64) -> 
     }
 }
 
+/// Let the program deal with its own fault, if it asked to. False if it did
+/// not, or if its stack has no room left.
+unsafe fn deliver(p: &Process, f: &mut Frame, addr: u64) -> bool {
+    if p.fault_handler == 0 || p.dying.load(SeqCst) {
+        return false;
+    }
+    let size = core::mem::size_of::<FaultFrame>();
+    // Below the 128 bytes that code may use under its stack pointer.
+    let at = f.rsp.wrapping_sub(128 + size as u64) & !63;
+    let mut out = FaultFrame { regs: [0; 15], vector: 0, err: 0, rip: 0, cs: 0, rflags: 0, rsp: 0, ss: 0, address: addr };
+    core::ptr::copy_nonoverlapping(f as *const Frame as *const u8, &mut out as *mut _ as *mut u8, core::mem::size_of::<Frame>());
+    if !user_write(p.root, at, core::slice::from_raw_parts(&out as *const _ as *const u8, size)) {
+        return false;
+    }
+    f.rip = p.fault_handler;
+    f.rdi = at;
+    f.rsp = at - 8;
+    f.rflags &= !0x500; // direction and single-step flags off
+    true
+}
+
 /// A game did something the processor refused. End the game, not the system.
-pub unsafe fn fault(f: &Frame) -> ! {
+pub unsafe fn fault(f: &mut Frame) {
     let addr: u64;
     asm!("mov {}, cr2", out(reg) addr);
+    let p = (*sched::current()).proc;
+    if deliver(&*p, f, if f.vector == 14 { addr } else { 0 }) {
+        return;
+    }
     let what = match f.vector {
         0 => "divided by zero",
         6 => "ran an invalid instruction",
@@ -344,7 +597,6 @@ pub unsafe fn fault(f: &Frame) -> ! {
         14 => "touched memory it does not own",
         _ => "hit a processor fault",
     };
-    let p = (*sched::current()).proc;
     log!(
         "REIMEI-FAULT app={} vector={} address={:#x} at={:#x}: it {}",
         app_name((*p).app), f.vector, if f.vector == 14 { addr } else { 0 }, f.rip, what
@@ -358,7 +610,7 @@ unsafe fn start(app: usize) -> bool {
     let Some(root) = paging::new_user_root() else { return false };
     let d = display::DISPLAY.get();
     let loaded = (|| {
-        let entry = load_image(root, file.data)?;
+        let entry = load_image(root, file.data?)?;
         for i in 0..SHARED_PAGES as u64 {
             paging::map_page(root, SHARED_VA + i * PAGE, shared_ptr() as u64 + i * PAGE, U | NX | LENT)?;
         }
@@ -373,6 +625,9 @@ unsafe fn start(app: usize) -> bool {
     };
     display::reset();
     (*shared_ptr()).app = app as u32;
+    let args = core::mem::replace(&mut ARGS.lock().1, 0);
+    (*shared_ptr()).args = ARGS.lock().0;
+    (*shared_ptr()).args_len = args as u32;
     let p = Box::into_raw(Box::new(Process {
         root,
         dying: AtomicBool::new(false),
@@ -380,6 +635,7 @@ unsafe fn start(app: usize) -> bool {
         heap_blocks: 0,
         next_core: 1,
         app,
+        fault_handler: 0,
     }));
     let mut g = PROC.lock();
     if spawn(&mut *p, entry, 0, 0) < 0 {

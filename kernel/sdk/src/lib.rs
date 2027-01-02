@@ -3,6 +3,7 @@
 
 extern crate alloc;
 
+pub mod files;
 pub mod gfx;
 mod heap;
 mod mem;
@@ -27,6 +28,22 @@ pub unsafe fn syscall(nr: u64, a0: u64, a1: u64, a2: u64) -> i64 {
         inlateout("rdi") a0 => _,
         inlateout("rsi") a1 => _,
         inlateout("rdx") a2 => _,
+        clobber_abi("sysv64"),
+        options(nostack)
+    );
+    r
+}
+
+#[inline(always)]
+pub unsafe fn syscall4(nr: u64, a0: u64, a1: u64, a2: u64, a3: u64) -> i64 {
+    let r: i64;
+    core::arch::asm!(
+        "syscall",
+        inlateout("rax") nr => r,
+        inlateout("rdi") a0 => _,
+        inlateout("rsi") a1 => _,
+        inlateout("rdx") a2 => _,
+        inlateout("r10") a3 => _,
         clobber_abi("sysv64"),
         options(nostack)
     );

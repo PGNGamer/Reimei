@@ -13,6 +13,7 @@ mod apic;
 mod arch;
 mod cpu;
 mod display;
+mod files;
 mod input;
 mod mem;
 mod paging;
@@ -109,19 +110,41 @@ extern "sysv64" fn kmain(buffers: u64, stack_top: u64) -> ! {
         input::init();
 
         // Programs found on the boot disk.
-        let mut apps = user::Apps { files: info.files, count: 0, home: usize::MAX, autorun: None };
+        files::init(info.files);
+        let mut apps =
+            user::Apps { files: [None; MAX_APPS], count: 0, home: usize::MAX, autorun: None, windows: None };
         let s = &mut *display::shared_ptr();
-        for (i, f) in info.files.iter().flatten().take(MAX_APPS).enumerate() {
-            let stem = f.name.iter().position(|&c| c == b'.' || c == 0).unwrap_or(31);
-            s.apps[i].name[..stem].copy_from_slice(&f.name[..stem]);
-            match &f.name[..stem] {
+        let mut first = None;
+        for f in info.files {
+            let Some((stem, kind)) = f.path.strip_prefix("d/").and_then(|p| p.rsplit_once('.')) else { continue };
+            if f.data.is_none() || stem.contains('/') {
+                continue;
+            }
+            if stem.eq_ignore_ascii_case("autorun") && (kind.eq_ignore_ascii_case("exe") || kind.eq_ignore_ascii_case("msi")) {
+                first = Some(f.path);
+            }
+            if !kind.eq_ignore_ascii_case("elf") || stem.len() > 31 || apps.count == MAX_APPS {
+                continue;
+            }
+            let i = apps.count;
+            s.apps[i].name[..stem.len()].copy_from_slice(stem.as_bytes());
+            s.apps[i].name.make_ascii_lowercase();
+            match &s.apps[i].name[..stem.len()] {
                 b"home" => apps.home = i,
                 b"autorun" => apps.autorun = Some(i),
+                b"windows" => apps.windows = Some(i),
                 _ => {}
             }
+            apps.files[i] = Some(*f);
             apps.count = i + 1;
         }
-        assert!(apps.home != usize::MAX, "no home screen on the boot disk (\\REIMEI\\APPS\\HOME.EFI)");
+        if let (None, Some(path), Some(w)) = (apps.autorun, first, apps.windows) {
+            apps.autorun = Some(w);
+            let mut a = user::ARGS.lock();
+            a.0[..path.len()].copy_from_slice(path.as_bytes());
+            a.1 = path.len() + 1;
+        }
+        assert!(apps.home != usize::MAX, "no home screen on the boot disk (\\REIMEI\\APPS\\HOME.ELF)");
         s.abi = ABI_VERSION;
         s.tsc_hz = cpu::TSC_HZ.load(SeqCst);
         s.width = plan.w as u32;
@@ -134,6 +157,8 @@ extern "sysv64" fn kmain(buffers: u64, stack_top: u64) -> ! {
         s.game_cores = (sched::ncpu() - 1).max(1);
         s.app_count = apps.count as u32;
         s.cpu_name = cpu::name();
+        s.boot_tsc = cpu::rdtsc();
+        s.boot_unix = cpu::date();
         s.pci_count = pci_scan(&mut s.pci);
         let frames = mem::FRAMES.lock();
         s.mem_total = frames.total;

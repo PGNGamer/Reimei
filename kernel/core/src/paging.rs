@@ -62,13 +62,17 @@ pub unsafe fn map_block(root: u64, va: u64, pa: u64, flags: u64) -> Option<()> {
 /// The kernel reaches game memory only through this, never through the game's
 /// own pointer.
 pub fn user_to_phys(root: u64, va: u64) -> Option<u64> {
+    user_to_phys_for(root, va, 0)
+}
+/// The same, and the game may also write there if `need` is W.
+pub fn user_to_phys_for(root: u64, va: u64, need: u64) -> Option<u64> {
     if !(reimei_abi::USER_BASE..reimei_abi::USER_END).contains(&va) {
         return None;
     }
     let mut table = root;
     for l in (0..=3).rev() {
         let e = unsafe { *entry(table, va, l) };
-        if e & (P | U) != P | U {
+        if e & (P | U | need) != P | U | need {
             return None;
         }
         if l == 0 || e & BIG != 0 {
@@ -78,6 +82,51 @@ pub fn user_to_phys(root: u64, va: u64) -> Option<u64> {
         table = e & ADDR;
     }
     None
+}
+
+/// Is anything mapped at `va`, whatever its protection? Gives the level.
+pub fn mapped(root: u64, va: u64) -> Option<u32> {
+    let mut table = root;
+    for l in (0..=3).rev() {
+        let e = unsafe { *entry(table, va, l) };
+        if e & P == 0 {
+            return None;
+        }
+        if l == 0 || e & BIG != 0 {
+            return Some(l);
+        }
+        table = e & ADDR;
+    }
+    None
+}
+/// No tables below the 2 MiB slot that holds `va`, so a block can go there.
+pub fn block_free(root: u64, va: u64) -> bool {
+    let mut table = root;
+    for l in (1..=3).rev() {
+        let e = unsafe { *entry(table, va, l) };
+        if e & P == 0 {
+            return true;
+        }
+        if e & BIG != 0 {
+            return false;
+        }
+        table = e & ADDR;
+    }
+    false
+}
+/// Change the protection of the page or whole block at `va`.
+pub unsafe fn protect(root: u64, va: u64, level: u32, flags: u64) -> Option<()> {
+    let e = walk(root, va, level)?;
+    *e = *e & !(U | W | NX) | flags;
+    Some(())
+}
+/// Take away the page or whole block at `va`. Returns its memory, which may be
+/// reused only after every core has forgotten the old translation.
+pub unsafe fn unmap(root: u64, va: u64, level: u32) -> Option<u64> {
+    let e = walk(root, va, level)?;
+    let old = *e;
+    *e = 0;
+    Some(old & ADDR & !((1u64 << (12 + 9 * level)) - 1))
 }
 
 const MAP_TYPES: [u32; 11] = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 14];
