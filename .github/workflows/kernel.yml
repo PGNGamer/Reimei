@@ -1,0 +1,65 @@
+name: Build and boot-test the kernel
+on:
+  pull_request:
+    paths:
+      - 'kernel/**'
+      - '.github/workflows/kernel.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'kernel/**'
+      - '.github/workflows/kernel.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  kernel:
+    name: Build, then boot in an emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: kernel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the emulator and disk tools
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 ovmf mtools fdisk python3-pil
+
+      - name: Install Rust (version and targets from kernel/rust-toolchain.toml)
+        run: rustup show
+
+      - name: Build the kernel, the programs and the USB image
+        run: ./build.sh
+
+      # Each of these starts the real image in QEMU, set up like the test PC
+      # (4 processor threads, an Ivy Bridge processor without AVX2).
+      - name: Self-test on 4 cores
+        run: python3 tools/test.py selftest
+      - name: Self-test on 1 core, oldest supported processor
+        run: python3 tools/test.py selftest --cpus 1 --cpu qemu64
+      - name: A program that attacks the kernel is stopped
+        run: python3 tools/test.py crash
+      - name: Home screen, game, and back (1920x1080)
+        run: python3 tools/test.py boot --res 1920x1080
+      - name: The same with only a USB keyboard, then unplug it and plug in another
+        run: python3 tools/test.py boot --usb --res 1920x1080
+      - name: Self-test with a USB keyboard on a controller without an interrupt
+        run: python3 tools/test.py selftest --usb-poll
+
+      - name: Keep the USB image and the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reimei-kernel
+          path: |
+            kernel/out/reimei.img
+            kernel/out/*.png
+          if-no-files-found: warn

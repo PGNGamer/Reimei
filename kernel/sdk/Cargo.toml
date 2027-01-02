@@ -1,0 +1,8 @@
+[package]
+name = "reimei-sdk"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+reimei-abi = { path = "../abi" }
