@@ -94,6 +94,8 @@ system_checks() {
     fi
     check "this PC may start new versions (Secure Boot)" /usr/libexec/reimei-secure-boot-check
     note "kernel signed by: $(cat /usr/share/reimei/kernel-signer 2>&1)"
+    # "off": this virtual PC has no Secure Boot, and the certificate is there
+    is "Secure Boot key set-up" "$(/usr/libexec/reimei-secure-boot-key status 2>&1)" "off"
     line=" $(cat /proc/cmdline) "
     if [[ "${line}" == *" rhgb "* && "${line}" == *" quiet "* ]]; then ok "the boot options ask for Reimei's boot screen"; else bad "the boot options do not ask for the boot screen"; fi
     check "KDE's welcome window is not in the system" bash -c '! command -v plasma-welcome'
@@ -123,6 +125,34 @@ system_checks() {
     note "power profile: $(tuned-adm active 2>&1 | paste -sd ' ')"
 }
 
+# Reimei's own parts of the desktop: that each one is chosen, and that it works
+look_checks() {
+    local user="$1" uid="$2" home config line part
+    shift 2
+    local run=("$@")
+    home="$(getent passwd "${user}" | cut -d: -f6)"
+    config=(env "XDG_CONFIG_DIRS=${home}/.config/kdedefaults:/etc/xdg" kreadconfig6)
+    is "panel style" "$("${run[@]}" "${config[@]}" --file plasmarc --group Theme --key name 2>/dev/null)" "reimei"
+    is "app icons" "$("${run[@]}" "${config[@]}" --file kdeglobals --group Icons --key Theme 2>/dev/null)" "reimei"
+    line="$(pgrep -u "${user}" -x kwin_wayland | head -n 1)"
+    if grep -q 'org\.reimei\.frame\.so' "/proc/${line}/maps" 2>/dev/null; then ok "windows have Reimei's frame"; else bad "the window manager did not load Reimei's window frame"; fi
+    is "window keys as in Windows" "$("${run[@]}" busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting isScriptLoaded s org.reimei.keys 2>/dev/null)" "b true"
+    line="$(grep -E '^(ReimeiWindowUp|Window Quick Tile Top)=' "${home}/.config/kglobalshortcutsrc" 2>/dev/null | cut -d, -f1 | sort | paste -sd ' ')"
+    is "Windows key and Up" "${line}" "ReimeiWindowUp=Meta+Up Window Quick Tile Top=none"
+    line="$(cat "${home}/.config/plasma-org.kde.plasma.desktop-appletsrc" 2>/dev/null)"
+    for part in plugin=org.reimei.start plugin=org.reimei.corner wallpaperplugin=org.reimei.daybreak; do
+        if [[ "${line}" == *"${part}"* ]]; then ok "the desktop has ${part#*=}"; else bad "the desktop lacks ${part#*=}"; fi
+    done
+    note "wallpaper: $(grep -E '^(wallpaperplugin|Image)=' <<<"${line}" | sort -u | paste -sd ' ')"
+    # The two pieces of the taskbar: one in the middle (132), one at the right (2),
+    # each as long as what is in it (1) and see-through (2)
+    line="$(awk -F= '/^\[/ { panel = $0 } $1 == "alignment" { a[panel] = $2 } $1 == "panelLengthMode" { l[panel] = $2 } $1 == "panelOpacity" { o[panel] = $2 }
+        END { for (panel in a) print a[panel] "/" l[panel] "/" o[panel] }' "${home}/.config/plasmashellrc" 2>/dev/null | sort | paste -sd ' ')"
+    is "taskbar in two pieces" "${line}" "132/1/2 2/1/2"
+    line="$(journalctl -b --no-pager -o cat "_UID=${uid}" 2>/dev/null | grep -E 'org\.reimei\.(start|corner|daybreak|keys|frame)' | sort -u | head -n 12)"
+    if [[ -z "${line}" ]]; then ok "Reimei's parts of the desktop report no errors"; else bad "Reimei's parts of the desktop report:"; cut -c1-220 <<<"${line}" | sed 's/^/          /'; fi
+}
+
 desktop_checks() {
     local user="$1" uid run line
     uid="$(id -u "${user}")"
@@ -138,6 +168,7 @@ desktop_checks() {
     is "theme" "$(cat "$(getent passwd "${user}" | cut -d: -f6)/.config/kdedefaults/package" 2>/dev/null)" "org.reimei.desktop"
     is "colours" "$("${run[@]}" env "XDG_CONFIG_DIRS=$(getent passwd "${user}" | cut -d: -f6)/.config/kdedefaults:/etc/xdg" \
         kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null)" "Reimei"
+    look_checks "${user}" "${uid}" "${run[@]}"
     line="$("${run[@]}" gio mime inode/directory 2>/dev/null | head -n 1)"
     if [[ "${line}" == *reimei-files.desktop* ]]; then ok "folders open in Reimei Files"; else bad "folders open in: ${line}"; fi
     for kind in application/x-msdownload application/vnd.microsoft.portable-executable application/x-msi; do
@@ -170,6 +201,10 @@ moved_checks() {
     line="$(findmnt --noheadings --output TARGET /dev/nvme0n1p1 2>/dev/null | head -n 1)"
     is "the second drive is where it was" "${line}" "$(cat /var/lib/reimei-test-drive 2>/dev/null)"
     is "the second drive under its other name" "$(cat /run/media/media-automount/Games/library.txt 2>/dev/null)" "a game library"
+    line="$(grep '^launchers=' "${home}/.config/plasma-org.kde.plasma.desktop-appletsrc" 2>/dev/null | paste -sd ' ')"
+    if [[ "${line}" == *applications:org.kde.kwrite.desktop* ]]; then ok "the app the user pinned to the taskbar"; else bad "the app the user pinned to the taskbar is gone (${line:-nothing pinned})"; fi
+    is "the picture on the lock screen" "$(kreadconfig6 --file "${home}/.config/kscreenlockerrc" --group Greeter --key WallpaperPlugin 2>/dev/null)" "org.kde.image"
+    is "the picture on the sign-in screen" "$(kreadconfig6 --file /etc/plasmalogin.conf --group Greeter --key WallpaperPluginId 2>/dev/null)" "org.kde.image"
     check "the account can still become administrator" bash -c "id -nG '${user}' | grep -qw wheel"
     line="$(flatpak list --system --app --columns=application 2>/dev/null | paste -sd ' ')"
     if [[ -e /var/lib/reimei-test-app ]]; then

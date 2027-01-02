@@ -11,3 +11,4 @@ __pycache__/
 
 # Kernel packages built by kernel/build-kernel.sh
 kernel/out/
+kernel/signed/

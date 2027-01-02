@@ -238,6 +238,26 @@ def end_tasks(items, force, proc="/proc", kill=os.kill):
     return {"ended": ended, "refused": refused}
 
 
+def name_window(window, entry):
+    """Say which app-menu entry the window belongs to, so that the desktop shows its icon.
+
+    GTK gives the desktop the program's D-Bus name, and no entry is called that.
+    Also keep the text at its normal size on a sharp screen: KDE writes a doubled size
+    for older programs, and Wayland already enlarges the whole window."""
+    import gi
+    from gi.repository import Gtk
+    window.realize()
+    try:
+        gi.require_version("GdkWayland", "4.0")
+        from gi.repository import GdkWayland
+    except (ImportError, ValueError):
+        return
+    surface = window.get_surface()
+    if isinstance(surface, GdkWayland.WaylandToplevel):
+        surface.set_application_id(entry)
+        Gtk.Settings.get_default().props.gtk_xft_dpi = 96 * 1024
+
+
 def main(argv):
     sampler = Sampler()
     if "--specs" in argv:
@@ -292,6 +312,7 @@ def main(argv):
         window.set_icon_name("reimei-task-manager")
         window.set_child(view)
         state["view"], state["window"] = view, window
+        name_window(window, "reimei-task-manager")
         window.present()
 
     app.connect("activate", on_activate)

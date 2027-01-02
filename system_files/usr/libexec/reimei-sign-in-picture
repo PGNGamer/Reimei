@@ -1,0 +1,26 @@
+#!/usr/bin/bash
+# The sign-in screen shows Reimei's landscape. A picture that the owner chose in
+# System Settings before that was so stays: the settings name the picture, but not
+# that a picture is to be shown, which was the only way then.
+# Runs once, before the sign-in screen (reimei-sign-in-picture.service).
+
+set -u
+
+CONF="${1:-/etc/plasmalogin.conf}"
+export HOME="${HOME:-/root}" QT_QPA_PLATFORM=offscreen
+
+# Is there no such picture any more? An earlier system brought some of its own. One
+# in the user's folders or on another drive may come back, so it does not count.
+gone() {
+    local file="${1#file://}"
+    file="$(printf '%b' "${file//%/\\x}")"   # %20 is a space
+    [[ ! -e "${file}" && ! "${file}" =~ ^(/var)?/(home|root|run|media|mnt)/ ]]
+}
+
+picture="$(kreadconfig6 --file "${CONF}" --group Greeter --group Wallpaper --group org.kde.image --group General --key Image)"
+kind="$(kreadconfig6 --file "${CONF}" --group Greeter --key WallpaperPluginId)"
+if [[ -n "${picture}" && "${picture}" != */usr/share/wallpapers/Reimei* && -z "${kind}" ]] && ! gone "${picture}"; then
+    kwriteconfig6 --file "${CONF}" --group Greeter --key WallpaperPluginId org.kde.image
+    chmod 0644 "${CONF}"
+    echo "The sign-in screen keeps the picture ${picture}"
+fi

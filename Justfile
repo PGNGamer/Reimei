@@ -40,6 +40,12 @@ build name=image tag=tag graphics="amd-intel":
         echo "Kernel packages from ${kernel_image}"
         args+=(--build-arg "KERNEL_IMAGE=${kernel_image}")
     fi
+    # Signing key and certificate for the NVIDIA driver (build_files/sign-modules.sh):
+    # the folder named by SECURE_BOOT_KEYS, holding key.pem and cert.pem. Without it
+    # the driver is not signed.
+    if [[ -n "${SECURE_BOOT_KEYS:-}" ]]; then
+        args+=(--secret "id=secure_boot_key,src=${SECURE_BOOT_KEYS}/key.pem" --secret "id=secure_boot_cert,src=${SECURE_BOOT_KEYS}/cert.pem")
+    fi
     version="$(date -u +%Y%m%d)"
     if commit="$(git rev-parse --short HEAD 2>/dev/null)" && [[ -z "$(git status --porcelain 2>/dev/null)" ]]; then
         version+=".${commit}"

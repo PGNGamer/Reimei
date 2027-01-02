@@ -100,10 +100,23 @@ Not in this first version: dragging files between Files and other apps, tabs, ne
 
 ## The Reimei look
 
+The desktop works like Windows, looks calm and rounded like a Mac, and has one idea of its own: the day. The OS is named after daybreak, so the sun rises and sets on the desktop as it does outside.
+
+- **Like Windows:** the Start button and the Windows key open a Start menu with pinned apps, all apps, search and the power button. The taskbar is always there, with the running apps on it and the clock at the bottom right. Minimise, maximise and close are at the top right of every window. Windows snap to halves and quarters when dragged to an edge or with the Windows key and the arrows; Windows+D shows the desktop, Windows+M minimises everything, Windows+E opens Files, Windows+R runs a command, Windows+Tab shows all windows, and the bottom right corner of the screen clears the desktop.
+- **Like a Mac:** the taskbar is a floating glass dock in the middle, windows have round corners and centred titles, and a window slides into the dock when it is minimised.
+- **Its own:** the Daybreak landscape on the desktop, the lock screen, the sign-in screen and at the top of the Start menu, which greets the user by the time of day; the slanted horizon bar from the logo under each running app and in every built-in app icon; window buttons in the colours of a sunrise.
+
 | Part | What it is | File |
 |---|---|---|
+| Taskbar | The dock in the middle and the small tray at the right | `system_files/usr/share/reimei/taskbar.js` |
+| Start menu | Pinned apps, all apps, search, account and power | `system_files/usr/share/plasma/plasmoids/org.reimei.start/` |
+| Daybreak | The landscape at eight times of day, blended by the clock, with a sun that moves. The length of the day follows the season; it uses no location and no network. Painted by `tools/make-daybreak.py` | `system_files/usr/share/plasma/wallpapers/org.reimei.daybreak/` |
+| Window frame | Title bar, buttons, round corners and shadow, for KDE's window manager. Compiled while the image is built, because it must match that exact version | `build_files/window-frame/` |
+| Panel style | The glass of the dock, menus and pop-ups, drawn by `tools/make-theme.py`. It is blurred on a PC with a graphics driver; a virtual PC without one shows it almost solid | `system_files/usr/share/plasma/desktoptheme/reimei/` |
+| App icons | 30 icons for the built-in apps, drawn by `tools/make-icons.py`. Every other icon comes from KDE's Breeze | `system_files/usr/share/icons/reimei/` |
+| Windows keys | Up, Down, M and Shift+M with the Windows key | `system_files/usr/share/kwin/scripts/org.reimei.keys/` |
 | Boot logo | Reimei logo centred on black with a spinner below it | `system_files/usr/share/plymouth/themes/reimei/watermark.png` |
-| Wallpaper | Six wallpapers. "Reimei" (beam of light with the logo) is the default for desktop, lock screen and login screen; Dusk, Dawn, Ridge, Aurora and Halo are in the wallpaper list and in Reimei Setup | `system_files/usr/share/wallpapers/` |
+| Still wallpapers | Six pictures for anyone who prefers one: Reimei (beam of light with the logo), Dusk, Dawn, Ridge, Aurora and Halo. They are in the wallpaper list and in Reimei Setup | `system_files/usr/share/wallpapers/` |
 | Colours | "Reimei" colour scheme: KDE's Breeze Dark with deeper blue-black surfaces and the logo's blue as the accent | `system_files/usr/share/color-schemes/Reimei.colors` |
 | Font | Reimei Sans, Reimei's own typeface in the plain, rounded style of modern phone and desktop interfaces, in five weights. Used for the desktop, menus, window titles, the sign-in and lock screens, and Reimei's own screens. It has the Latin alphabet (English and the other European languages written with it); Japanese, Cyrillic and every other script come from the system's other fonts | `system_files/usr/share/fonts/reimei-sans/` |
 | App-menu button and About page | Reimei logo | `system_files/usr/share/icons/hicolor/` |
@@ -114,10 +127,13 @@ The logo is drawn by `tools/make-logo.py`: a faceted halo rising over a horizon,
 python3 tools/make-logo.py        # the logo itself (needs fonttools, cairosvg, Noto Sans CJK JP)
 python3 tools/make-branding.py    # boot logo, icons, wallpapers, colours (needs Pillow, NumPy)
 python3 tools/make-font.py        # the font (needs fonttools, skia-pathops); only after changing a letter
+python3 tools/make-theme.py       # the panel style; only after changing it or the colours
+python3 tools/make-icons.py       # the app icons; only after changing one
+python3 tools/make-daybreak.py    # the landscape; only after changing it (needs Pillow, NumPy)
 python3 tools/make-setup-page.py  # the setup and installer pages, which carry the font (needs fonttools, brotli)
 ```
 
-The desktop settings apply to new user accounts. Someone who already has an account on the PC keeps their own wallpaper, colours, font and taskbar and can pick the Reimei ones in System Settings.
+Accounts that existed before a change to the look get it at their next sign-in, once. What the user chose stays: a wallpaper they picked, a taskbar they rearranged, the apps they pinned and the keys they changed. Two files do that: `system_files/usr/libexec/reimei-look` (settings and keys; raise its `VERSION` when a default changes) and `system_files/usr/share/reimei/update-layout.js` (taskbar and wallpaper; `build.sh` installs it under a numbered name, and a new number runs it again).
 
 ## First start
 
@@ -125,7 +141,7 @@ Reimei starts the way Windows does. The installer only asks which drive to use. 
 
 ## Reimei Setup
 
-The first time a user signs in, a full-window setup page opens. It has five animated steps: welcome, a choice of six wallpapers and five accent colours, extra apps (Discord, OBS Studio, Spotify, VLC, RetroArch, Google Chrome, GIMP), a short "how it works here", and a finish screen that shows the extras installing. Choices apply straight away. It can be reopened from the app menu as **Reimei Setup**, and closing it counts as done.
+The first time a user signs in, a full-window setup page opens. It has five animated steps: welcome, a choice of wallpapers (Daybreak first) and five accent colours, extra apps (Discord, OBS Studio, Spotify, VLC, RetroArch, Google Chrome, GIMP), a short "how it works here", and a finish screen that shows the extras installing. Choices apply straight away. It can be reopened from the app menu as **Reimei Setup**, and closing it counts as done.
 
 | Part | File |
 |---|---|
@@ -133,7 +149,7 @@ The first time a user signs in, a full-window setup page opens. It has five anim
 | The window that shows it and carries out the choices | `system_files/usr/bin/reimei-setup` |
 | A copy that opens in any web browser, for previewing | `branding/setup/preview.html` |
 
-The page was tested in a browser, at desktop and phone width and with a stand-in for the operating system. The window program uses GTK and WebKit, which could not be run here, so it is the least proven part of this repository. To add an extra app, add it to `EXTRAS` in both the page and `reimei-setup`; the window refuses anything not on its own list.
+To add an extra app, add it to `EXTRAS` in both the page and `reimei-setup`; the window refuses anything not on its own list.
 
 Each extra app shows a plain pictogram. When the PC is online, the window looks up each app's own icon on Flathub and the page swaps it in; offline, and in the browser preview, the pictograms stay.
 
@@ -151,7 +167,7 @@ Each extra app shows a plain pictogram. When the PC is online, the window looks 
 - **Games with kernel-level anti-cheat that blocks Linux.** Valorant, Fortnite, the recent Call of Duty and Battlefield games, Apex Legends, Rainbow Six Siege, League of Legends and a few others refuse to run on any Linux system. No setting changes that; those games need Windows. Check a specific game at [areweanticheatyet.com](https://areweanticheatyet.com) and [protondb.com](https://www.protondb.com).
 - **NVIDIA cards older than the GTX 900 series.** NVIDIA no longer makes a driver for them. The older-NVIDIA image covers the GTX 900 and 10 series; it will not get new driver features, and on a laptop with both Intel and NVIDIA graphics the desktop runs on the Intel chip and games use the NVIDIA one.
 - **Xbox wireless controllers, for now.** The drivers for the Xbox wireless adapter and for Xbox controllers over Bluetooth are not part of Linux itself and are not in the image yet. Xbox controllers work with a cable. Those drivers are planned with Reimei's own kernel.
-- **NVIDIA cards with Secure Boot switched on.** See [Secure Boot](#secure-boot).
+- **NVIDIA cards with Secure Boot switched on, until Reimei's key was added.** See [Secure Boot](#secure-boot).
 
 ## One installer for every PC
 
@@ -198,7 +214,9 @@ sudo bootc switch ghcr.io/pgngamer/reimei-nvidia-legacy:latest
 ### Secure Boot
 
 - **AMD and Intel graphics:** Secure Boot can stay on. The image uses Fedora's kernel, which is signed with a key PCs already trust.
-- **NVIDIA graphics:** switch Secure Boot off in the BIOS for now. The NVIDIA driver's kernel part is compiled during Reimei's build and is not signed yet, and with Secure Boot on the kernel refuses to load it: the screen then runs on a basic driver that is too slow for games. Signing it with a key of Reimei's own, enrolled once on each PC, is planned together with Reimei's own kernel.
+- **NVIDIA graphics:** Secure Boot can stay on once the PC was told to trust Reimei's key, because the NVIDIA driver's kernel part is compiled and signed during Reimei's build. Until then the kernel refuses to load it, and the screen runs on a basic driver that is too slow for games. Switching Secure Boot off in the BIOS works as well.
+- **Adding the key, once for each PC:** Reimei shows a message with a "Set it up" button when it is needed, and the steps are explained there. Without the desktop: `sudo /usr/libexec/reimei-secure-boot-key enroll`, restart, press a key on the blue screen, then Enroll MOK, Continue, Yes, the password `reimei`, Reboot.
+- **The key itself:** the public half is `kernel/secure-boot/reimei.pem`. The private half is the repository secret `REIMEI_SECURE_BOOT_KEY`; pull requests do not get it and sign with a throwaway key, and such images are never published.
 - **If a version cannot start with Secure Boot on** (an image says whose key its kernel is signed with in its `org.reimei.kernel-signer` label), a PC that has it on does not download that version. It keeps running the one it has, its apps are still updated, and the user gets a message about it.
 
 ## Changing it
@@ -208,7 +226,8 @@ sudo bootc switch ghcr.io/pgngamer/reimei-nvidia-legacy:latest
 | The OS name or default PC name | `OS_NAME` and `OS_HOSTNAME` in `build_files/build.sh` |
 | Apps installed on first boot | `system_files/usr/share/reimei/flatpaks.list` |
 | Programs built into the system itself | add a `dnf5 install -y <package>` line to `build_files/base.sh` |
-| The logo, wallpapers or colours | `tools/make-logo.py` and `tools/make-branding.py`, then run the three scripts under "The Reimei look" |
+| The taskbar, Start menu, window frame, icons or Daybreak | the files in the table under "The Reimei look" |
+| The logo, still wallpapers or colours | `tools/make-logo.py` and `tools/make-branding.py`, for other colours also the ones at the top of `tools/make-theme.py`. Then run `make-logo.py`, `make-branding.py`, `make-theme.py` and `make-setup-page.py`, in that order |
 | Any other system file or setting | put the file under `system_files/` at the path it should have on the PC |
 | The Fedora release it is built on | `BASE_IMAGE` in `Containerfile`, and `FEDORA_VERSION` in `.github/workflows/build-disk.yml` for the installer. Raise the two together. |
 | How often PCs look for updates | `system_files/usr/lib/systemd/system/reimei-update.timer` |
@@ -219,7 +238,6 @@ Every change pushed to the `main` branch rebuilds the images, and installed PCs 
 
 - **Sign the images.** Create a key with `cosign generate-key-pair` (empty password), add the contents of `cosign.key` as a repository secret named `SIGNING_SECRET`, and commit `cosign.pub`. The build then signs every image. Never upload `cosign.key` itself.
 - **Check the licences for what is preinstalled.** Steam and the NVIDIA driver are proprietary and have their own redistribution terms, and the full video codecs are covered by patents in some countries. Fedora's name and logo belong to the Fedora Project; Reimei does not use them, and "built on Fedora" is the accurate way to describe it. Read those terms, or have a lawyer read them, before shipping on hardware you sell.
-- **Sign the NVIDIA driver, and later the kernel, with a key of Reimei's own** so that Secure Boot can stay on for every PC.
 - **Finish the look.** The boot logo, wallpapers, colours, taskbar, menu logo, first-start and setup screens are Reimei's, and the installer starts with Reimei's own screens. Fedora's installer still shows through if those screens fail, with the Reimei name and colours.
 
 ## Where the parts come from

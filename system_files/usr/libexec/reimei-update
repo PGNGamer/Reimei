@@ -71,7 +71,7 @@ staged="$(jq -r '.status.staged.image.image.image // empty' <<<"${status}" 2>/de
 /usr/libexec/reimei-secure-boot-check
 secure_boot=$?
 if ((secure_boot == 10)); then
-    log "the newest version does not start while Secure Boot is on, so this PC stays on the one it has. Switch Secure Boot off in the PC's firmware settings (BIOS) to get new versions"
+    log "the newest version does not start while Secure Boot is on, so this PC stays on the one it has. To get new versions, let the PC trust Reimei's key (/usr/libexec/reimei-secure-boot-key enroll, then restart) or switch Secure Boot off in its firmware settings (BIOS)"
 elif ((secure_boot != 0)); then
     log "the system update did not finish (no internet?); it is tried again later"
     failed=1

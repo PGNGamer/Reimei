@@ -1,0 +1,12 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [{"Name": "Kuraboshi"}],
+        "Description": "A landscape whose light follows the time of day",
+        "Icon": "reimei-logo",
+        "Id": "org.reimei.daybreak",
+        "License": "Apache-2.0",
+        "Name": "Reimei Daybreak"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

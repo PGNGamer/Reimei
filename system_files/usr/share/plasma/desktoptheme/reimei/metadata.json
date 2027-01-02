@@ -1,0 +1,16 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Kuraboshi"
+            }
+        ],
+        "Description": "Dark glass with the logo's horizon under the app in use",
+        "EnabledByDefault": true,
+        "Id": "reimei",
+        "License": "Apache-2.0",
+        "Name": "Reimei",
+        "Version": "1.0"
+    },
+    "X-Plasma-API": "5.0"
+}
