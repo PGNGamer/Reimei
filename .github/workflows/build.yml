@@ -116,16 +116,6 @@ jobs:
             ${IMAGE_NAME} \
             ${DEFAULT_TAG}
 
-      # Starts the finished image in a virtual PC and checks it gets to its running
-      # state with the gaming kernel settings active (tests/boot-test.sh). A failure
-      # stops this job before anything is published, so PCs stay on the last good
-      # version. Only the AMD/Intel image is started: the NVIDIA images differ in
-      # the graphics driver, which a virtual PC has no card for.
-      - name: Boot test
-        if: matrix.image_name == 'reimei'
-        run: |
-          tests/boot-test.sh "localhost/${IMAGE_NAME}:${DEFAULT_TAG}"
-
       - name: Generate Build Tags
         id: gen-build-tags
         run: |

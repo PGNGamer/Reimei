@@ -16,8 +16,7 @@ chmod 0755 \
     /usr/libexec/nokaze-first-boot-apps \
     /usr/libexec/nokaze-windows-shortcuts \
     /usr/bin/nokaze-run-exe \
-    /usr/bin/nokaze-setup \
-    /usr/bin/reimei-gaming-status
+    /usr/bin/nokaze-setup
 chmod 0644 \
     /usr/lib/systemd/system/nokaze-first-boot-apps.service \
     /usr/share/applications/nokaze-*.desktop \
@@ -25,11 +24,7 @@ chmod 0644 \
     /usr/share/nokaze/desktop-layout.js \
     /usr/share/nokaze/setup/index.html \
     /etc/xdg/autostart/nokaze-setup.desktop \
-    /etc/xdg/kscreenlockerrc \
-    /etc/scx_loader.toml \
-    /usr/lib/bootc/kargs.d/20-reimei-gaming.toml \
-    /usr/lib/sysctl.d/72-reimei-memory.conf \
-    /usr/lib/tmpfiles.d/reimei-gaming.conf
+    /etc/xdg/kscreenlockerrc
 
 ### 2. GE-Proton, built in ####################################################
 # Bazzite ships Steam with Valve's Proton. GE-Proton adds fixes and video codecs
@@ -420,60 +415,4 @@ systemctl enable reimei-first-start.service
 echo "::group::KDE first-start setup, for reference"
 systemctl cat plasma-setup.service || :
 rpm -ql plasma-setup | grep -v -E '/locale/|\.mo$|/doc/|/licenses/' | head -n 60 || :
-echo "::endgroup::"
-
-### 14. Gaming kernel settings ################################################
-# Reimei runs Bazzite's gaming kernel as it is: the same signed kernel and the
-# same driver modules, so Steam, Proton, the NVIDIA drivers and Secure Boot work
-# exactly as on Bazzite. What Reimei adds are settings on top of that kernel
-# (docs/kernel.md has the reasons and what was left out):
-#   /usr/lib/bootc/kargs.d/20-reimei-gaming.toml  instant task switching
-#   /etc/scx_loader.toml                          the game scheduler (below)
-#   /usr/lib/sysctl.d/72-reimei-memory.conf       swap tuned for compressed memory
-#   /usr/lib/tmpfiles.d/reimei-gaming.conf        no long freeze when memory is full
-# Each one needs a feature of Bazzite's kernel. This part checks the kernel in
-# the image still has them. A missing one is reported on the build and that
-# setting is left out; the build goes on, so security updates keep arriving.
-
-kernel_has() { grep -qE "^CONFIG_$1=[ym]" "${KERNEL_CONFIG}"; }
-kernel_note() { echo "::warning title=Gaming kernel settings::$1"; }
-
-KERNEL_CONFIG="$(find /usr/lib/modules -mindepth 2 -maxdepth 2 -name config | sort -V | tail -n 1)"
-test -f "${KERNEL_CONFIG}"
-echo "Kernel in this image: $(basename "$(dirname "${KERNEL_CONFIG}")")"
-
-if ! kernel_has PREEMPT_DYNAMIC; then
-    kernel_note "This kernel cannot change its task switching at start-up; preempt=full is left out."
-    rm -f /usr/lib/bootc/kargs.d/20-reimei-gaming.toml
-fi
-
-if ! kernel_has LRU_GEN; then
-    kernel_note "This kernel has no multi-generation memory lists; the freeze protection is left out."
-    rm -f /usr/lib/tmpfiles.d/reimei-gaming.conf
-fi
-
-# The game scheduler. Bazzite installs scx_loader and the schedulers and turns
-# the service off; Reimei turns it on with scx_lavd (/etc/scx_loader.toml).
-if kernel_has SCHED_CLASS_EXT && command -v scx_loader scx_lavd >/dev/null &&
-    systemctl cat scx_loader.service >/dev/null 2>&1; then
-    systemctl enable scx_loader.service
-else
-    kernel_note "The game scheduler (sched_ext, scx_loader or scx_lavd) is missing from this image; it stays off."
-    rm -f /etc/scx_loader.toml
-fi
-
-kernel_has NTSYNC || kernel_note "This kernel has no ntsync (faster Windows game threading)."
-grep -qsE '^[[:space:]]*ntsync[[:space:]]*$' /usr/lib/modules-load.d/*.conf /etc/modules-load.d/*.conf ||
-    kernel_note "ntsync is not loaded at start-up any more."
-
-echo "::group::Gaming kernel settings in this image"
-grep -E '^CONFIG_(HZ|PREEMPT_DYNAMIC|PREEMPT_LAZY|SCHED_CLASS_EXT|NTSYNC|LRU_GEN|LRU_GEN_ENABLED|TRANSPARENT_HUGEPAGE_MADVISE|ZRAM)=' "${KERNEL_CONFIG}" || :
-echo "--- boot options"; cat /usr/lib/bootc/kargs.d/*.toml 2>/dev/null || :
-echo "--- scheduler"; systemctl is-enabled scx_loader.service || :; cat /etc/scx_loader.toml 2>/dev/null || :
-rpm -q scx-scheds scx-tools || :
-ls /usr/bin/scx_* 2>/dev/null || :
-ls /usr/share/scx_loader* /etc/scx_loader* 2>/dev/null || :
-echo "--- sysctl files"; ls /usr/lib/sysctl.d /etc/sysctl.d 2>/dev/null || :
-echo "--- zram"; cat /etc/systemd/zram-generator.conf /usr/lib/systemd/zram-generator.conf 2>/dev/null || :
-echo "--- power profiles"; cat /etc/tuned/ppd.conf 2>/dev/null || :
 echo "::endgroup::"

@@ -5,3 +5,6 @@ _build-*/**
 *_chunkah_*
 *_rpm-ostree_*
 installer/lorax_templates/reimei.tmpl
+
+# Kernel packages built by kernel/build-kernel.sh
+kernel/out/

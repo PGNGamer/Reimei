@@ -1,16 +1,18 @@
 #!/bin/bash
 # Starts a freshly built Reimei image in a virtual PC and checks that it gets
-# to the desktop stage with the gaming kernel settings active.
+# to its normal running state.
 #
 #   tests/boot-test.sh localhost/reimei:latest
 #
 # It installs the image onto an empty virtual drive the same way a real install
 # does (bootc install), starts that drive in QEMU, and reads what the PC prints
 # on its serial port. Nothing is added to the image for the test. It checks:
-#   1. the system reaches its normal running state (no emergency shell)
-#   2. the kernel runs with instant task switching (preempt=full)
-#   3. the game scheduler (scx_lavd) is loaded
-# Needs a Linux machine with KVM, podman and sudo. Used by the build workflow.
+#   1. the system reaches its running state (no emergency shell, no kernel panic)
+#   2. if the image carries Reimei's own kernel (".reimei" in its version):
+#      the BORE scheduler is in it and instant task switching is on
+# An image that still has Fedora's kernel passes on point 1 alone.
+# Set REQUIRE_REIMEI_KERNEL=1 to fail when the kernel is not Reimei's.
+# Needs a Linux machine with KVM, podman and sudo. Used by the build workflows.
 
 set -euo pipefail
 
@@ -65,8 +67,9 @@ echo "::endgroup::"
 seen() { grep -qaE "$1" "${LOG}" 2>/dev/null; }
 
 RUNNING='Reached target .*(Graphical Interface|Multi-User System)'
-PREEMPT='Dynamic Preempt: full|PREEMPT\(full\)'
-SCHEDULER='sched_ext: BPF scheduler ".*lavd.*" enabled'
+KERNEL='Linux version [^ ]+'
+PREEMPT='Dynamic Preempt: full'
+SCHEDULER='BORE CPU Scheduler modification [0-9.]+'
 BROKEN='emergency mode|Kernel panic|dracut-emergency|Failed to start (Switch Root|Initrd)'
 
 boot_once() {
@@ -84,7 +87,7 @@ boot_once() {
         sleep 5
         waited=$((waited + 5))
         if seen "${BROKEN}"; then break; fi
-        if seen "${RUNNING}" && seen "${SCHEDULER}"; then break; fi
+        if seen "${RUNNING}"; then sleep 10; break; fi
     done
     echo "Stopped watching after ${waited} s"
     sudo pkill -f "file=${DISK}" || :
@@ -112,8 +115,17 @@ for attempt in 1 2; do
     failed=0
     echo "Result of attempt ${attempt}:"
     check "reached its running state" "${RUNNING}"
-    check "instant task switching" "${PREEMPT}"
-    check "game scheduler loaded" "${SCHEDULER}"
+    version="$(grep -aoE -m 1 "${KERNEL}" "${LOG}" 2>/dev/null | awk '{ print $3 }' || :)"
+    echo "  kernel  ${version:-unknown}"
+    if [[ "${version}" == *.reimei* ]]; then
+        check "game scheduler (BORE)" "${SCHEDULER}"
+        check "instant task switching" "${PREEMPT}"
+    elif [[ "${REQUIRE_REIMEI_KERNEL:-0}" == "1" ]]; then
+        echo "  MISSING Reimei's own kernel"
+        failed=1
+    else
+        echo "  note    this image runs Fedora's kernel; the Reimei kernel checks are skipped"
+    fi
     if seen "${BROKEN}"; then
         echo "  BROKEN  $(grep -aoE -m 1 "${BROKEN}" "${LOG}")"
         failed=1
@@ -121,9 +133,9 @@ for attempt in 1 2; do
     (( failed )) || break
 done
 
-echo "::group::Kernel command line and scheduler lines"
+echo "::group::Kernel version, command line and scheduler lines"
 grep -aE -m 3 'Kernel command line|Command line:' "${LOG}" | cut -c1-400 || :
-grep -aE 'sched_ext|scx_|Dynamic Preempt' "${LOG}" | head -n 20 | cut -c1-300 || :
+grep -aE 'BORE|Dynamic Preempt|Linux version' "${LOG}" | head -n 20 | cut -c1-300 || :
 echo "::endgroup::"
 
 if (( failed )); then
