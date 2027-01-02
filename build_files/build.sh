@@ -17,7 +17,8 @@ chmod 0755 \
     /usr/libexec/nokaze-windows-shortcuts \
     /usr/bin/nokaze-run-exe \
     /usr/bin/nokaze-setup \
-    /usr/bin/reimei-files
+    /usr/bin/reimei-files \
+    /usr/bin/reimei-task-manager
 chmod 0644 \
     /usr/lib/systemd/system/nokaze-first-boot-apps.service \
     /usr/share/applications/nokaze-*.desktop \
@@ -25,7 +26,9 @@ chmod 0644 \
     /usr/share/nokaze/desktop-layout.js \
     /usr/share/nokaze/setup/index.html \
     /etc/xdg/autostart/nokaze-setup.desktop \
-    /etc/xdg/kscreenlockerrc
+    /etc/xdg/kscreenlockerrc \
+    /usr/share/fonts/reimei-sans/*.ttf \
+    /usr/share/fontconfig/conf.avail/51-reimei-sans.conf
 
 ### 2. GE-Proton, built in ####################################################
 # Bazzite ships Steam with Valve's Proton. GE-Proton adds fixes and video codecs
@@ -138,6 +141,47 @@ for config_dir in /etc/xdg /usr/share/kde-settings/kde-profile/default/xdg; do
     kwriteconfig6 --file "${config_dir}/kdeglobals" --group General --key AccentColor "${ACCENT}"
     kwriteconfig6 --file "${config_dir}/kdeglobals" --group General --key accentColorFromWallpaper false
 done
+
+# Font: Reimei Sans (drawn by tools/make-font.py) for the desktop, its menus,
+# window titles, and the sign-in and lock screens. Text in fixed-width places
+# such as the terminal keeps the base system's font. Like the colours, this is
+# the default for new users; anyone can pick another font in System Settings.
+ln -sf /usr/share/fontconfig/conf.avail/51-reimei-sans.conf /etc/fonts/conf.d/51-reimei-sans.conf
+fc-cache -f
+UI_FONT="Reimei Sans"
+qt_font() { echo "${UI_FONT},$1,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"; }
+for config_dir in /etc/xdg /usr/share/kde-settings/kde-profile/default/xdg; do
+    [[ -d "${config_dir}" ]] || continue
+    for key in font menuFont toolBarFont; do
+        kwriteconfig6 --file "${config_dir}/kdeglobals" --group General --key "${key}" "$(qt_font 10)"
+    done
+    kwriteconfig6 --file "${config_dir}/kdeglobals" --group General --key smallestReadableFont "$(qt_font 8)"
+    kwriteconfig6 --file "${config_dir}/kdeglobals" --group WM --key activeFont "$(qt_font 10)"
+done
+
+# Stop the build if programs that ask for the system font would not get it
+for generic in sans-serif system-ui; do
+    found="$(fc-match -f '%{family[0]}' "${generic}")"
+    echo "Font for ${generic}: ${found}"
+    [[ "${found}" == "${UI_FONT}" ]]
+done
+# Reimei Sans has the Latin alphabet only; other writing comes from other fonts.
+# Make sure the image has one for each of these languages, so nothing shows as boxes.
+no_font=""
+for lang in ja ko zh-cn zh-tw ru uk el ar he th hi; do
+    fonts="$(fc-list ":lang=${lang}" family | sort -u | head -n 3 | paste -sd ';')"
+    echo "Fonts for ${lang}: ${fonts:-none}"
+    [[ -n "${fonts}" ]] || no_font+=" ${lang}"
+done
+if [[ -n "${no_font}" ]]; then
+    echo "No font for:${no_font}. Adding the Noto fonts."
+    dnf5 install -y google-noto-sans-cjk-vf-fonts google-noto-sans-vf-fonts google-noto-sans-arabic-vf-fonts \
+        google-noto-sans-hebrew-vf-fonts google-noto-sans-thai-vf-fonts google-noto-sans-devanagari-vf-fonts
+    fc-cache -f
+    for lang in ${no_font}; do
+        [[ -n "$(fc-list ":lang=${lang}" family | head -n 1)" ]]
+    done
+fi
 
 # Taskbar and wallpaper for new users. Plasma runs this file once when a user's
 # desktop is first created. Reimei's taskbar (usr/share/reimei/panel-layout.js:
@@ -364,6 +408,27 @@ for entry in /usr/share/applications/*.desktop; do
         sed -i -e '/^NoDisplay=/d' -e '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' "${entry}"
     fi
 done
+
+# Reimei Task Manager is the task manager. It is in the app menu and on the
+# taskbar, and its menu entry asks for Ctrl+Shift+Esc and Meta+Esc. KDE's
+# System Monitor (hidden above, still installed) claims Meta+Esc in two files,
+# and the one in the kglobalaccel folder is read first, so the key would keep
+# opening it. Its claim is removed, and Reimei's entry is put in that folder too.
+for entry in /usr/share/applications/org.kde.plasma-systemmonitor.desktop \
+    /usr/share/kglobalaccel/org.kde.plasma-systemmonitor.desktop; do
+    [[ -f "${entry}" ]] || { echo "No ${entry} in this image"; continue; }
+    sed -i -e '/^X-KDE-Shortcuts=/d' -e '/^X-KDE-Migrate-Shortcut=/d' "${entry}"
+done
+install -Dm 0644 /usr/share/applications/reimei-task-manager.desktop /usr/share/kglobalaccel/reimei-task-manager.desktop
+# Stop the build if the Task Manager cannot read this system or its window parts are missing
+/usr/bin/reimei-task-manager --sample >/dev/null
+/usr/bin/reimei-task-manager --specs >/dev/null
+test -f /usr/share/reimei/task-manager/index.html
+ls /usr/lib64/girepository-1.0/WebKit-6.0.typelib /usr/lib64/girepository-1.0/Gtk-4.0.typelib
+if grep -rls '^X-KDE-Shortcuts=.*Meta+Esc' /usr/share/applications /usr/share/kglobalaccel | grep -v reimei-task-manager; then
+    echo "Another app still claims Meta+Esc (listed above)" >&2
+    exit 1
+fi
 
 # No welcome windows other than Reimei Setup
 rm -f /etc/xdg/autostart/org.kde.plasma-welcome.desktop
