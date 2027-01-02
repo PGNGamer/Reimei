@@ -74,7 +74,10 @@ echo "::endgroup::"
 
 seen() { grep -qaE "$1" "${LOG}" 2>/dev/null; }
 
-RUNNING='Reached target .*(Graphical Interface|Multi-User System)'
+# The login prompt counts too. On a PC that has no account yet, the desktop's
+# first-start screens hold the last "Reached target" lines back until somebody
+# has gone through them, so those lines never come in this test.
+RUNNING='Reached target .*(Graphical Interface|Multi-User System)|[A-Za-z0-9.-]+ login:'
 KERNEL='Linux version [^ ]+'
 PREEMPT='Dynamic Preempt: full'
 SCHEDULER='BORE CPU Scheduler modification [0-9.]+'
@@ -134,6 +137,8 @@ for attempt in 1 2; do
     else
         echo "  note    this image runs Fedora's kernel; the Reimei kernel checks are skipped"
     fi
+    # Shown, not judged: a service that did not start, by name
+    grep -aoE 'Failed to start .*' "${LOG}" 2>/dev/null | sort -u | head -n 20 | cut -c1-160 | sed 's/^/  note    /' || :
     if seen "${BROKEN}"; then
         echo "  BROKEN  $(grep -aoE -m 1 "${BROKEN}" "${LOG}")"
         failed=1
