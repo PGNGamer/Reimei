@@ -4,7 +4,7 @@
 
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64};
 
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 // Everything a game can touch lives in [USER_BASE, USER_END). The kernel owns
 // the addresses below USER_BASE (physical memory, mapped one to one).
@@ -12,6 +12,8 @@ pub const USER_BASE: u64 = 0x4000_0000_0000;
 pub const IMAGE_VA: u64 = USER_BASE;
 pub const STACKS_VA: u64 = 0x4100_0000_0000;
 pub const SHARED_VA: u64 = 0x4200_0000_0000;
+/// The sound buffer: a ring of stereo 16-bit frames the sound card plays from.
+pub const AUDIO_VA: u64 = 0x4280_0000_0000;
 pub const DISPLAY_VA: u64 = 0x4300_0000_0000;
 pub const HEAP_VA: u64 = 0x4400_0000_0000;
 pub const USER_END: u64 = 0x7000_0000_0000;
@@ -130,6 +132,14 @@ pub struct Shared {
     pub last_shown_tsc: AtomicU64,
     /// Time from `present` to the last pixel written, for the last buffer.
     pub last_present_cycles: AtomicU64,
+
+    /// Sound frames per second; 0 when the PC has no sound the kernel can use.
+    pub audio_rate: u32,
+    /// Size of the ring at AUDIO_VA, in frames. Frame n lives at n % audio_frames.
+    pub audio_frames: u32,
+    /// Frames played since start-up, as of the clock time in `audio_tsc`.
+    pub audio_played: AtomicU64,
+    pub audio_tsc: AtomicU64,
 }
 
 pub const SHARED_PAGES: usize = 2;

@@ -43,67 +43,22 @@ unsafe fn w64(a: u64, v: u64) {
 /// only one core is running; the rest happens in the driver's thread.
 pub unsafe fn find(apic_id: u32) {
     FOUND.set(None);
-    for bus in 0..256 {
-        for devfn in 0..256 {
-            if devfn & 7 != 0 && pci::read(bus, devfn & !7, 0x0C) >> 16 & 0x80 == 0 {
-                continue;
-            }
-            if pci::read(bus, devfn, 0) & 0xFFFF == 0xFFFF || pci::read(bus, devfn, 8) >> 8 != 0x0C_0330 {
-                continue;
-            }
-            let bar = pci::read(bus, devfn, 0x10);
-            if bar & 1 != 0 {
-                continue;
-            }
-            let mut base = (bar & !0xF) as u64;
-            if bar & 6 == 4 {
-                base |= (pci::read(bus, devfn, 0x14) as u64) << 32;
-            }
-            if base == 0 {
-                continue;
-            }
-            // Size of the register area: write ones, read back, restore.
-            pci::write(bus, devfn, 0x10, !0);
-            let size = (!(pci::read(bus, devfn, 0x10) & !0xF)).wrapping_add(1) as u64;
-            pci::write(bus, devfn, 0x10, bar);
-            paging::map_device(base, size.clamp(0x1_0000, 0x10_0000), paging::UC);
-
-            if pci::read(bus, devfn, 0) & 0xFFFF == 0x8086 {
-                // Intel boards wire each port to both an old and a new
-                // controller. Take every port the board allows.
-                pci::write(bus, devfn, 0xD8, pci::read(bus, devfn, 0xDC));
-                pci::write(bus, devfn, 0xD0, pci::read(bus, devfn, 0xD4));
-            }
-            // Memory access and bus mastering on, the shared interrupt line off.
-            pci::write(bus, devfn, 4, pci::read(bus, devfn, 4) & 0xFFFF | 0x406);
-            // Ask for a direct interrupt (MSI) to the system core, if offered.
-            let mut msi = false;
-            if pci::read(bus, devfn, 4) >> 16 & 0x10 != 0 {
-                let mut cap = pci::read(bus, devfn, 0x34) & 0xFC;
-                for _ in 0..48 {
-                    if cap == 0 {
-                        break;
-                    }
-                    let head = pci::read(bus, devfn, cap);
-                    if head & 0xFF == 5 {
-                        let wide = head >> 16 & 0x80 != 0;
-                        pci::write(bus, devfn, cap + 4, 0xFEE0_0000 | apic_id << 12);
-                        if wide {
-                            pci::write(bus, devfn, cap + 8, 0);
-                        }
-                        let data = cap + if wide { 12 } else { 8 };
-                        pci::write(bus, devfn, data, pci::read(bus, devfn, data) & !0xFFFF | crate::arch::V_USB as u32);
-                        pci::write(bus, devfn, cap, head & !(0x70 << 16) | 1 << 16);
-                        msi = apic_id < 256;
-                        break;
-                    }
-                    cap = head >> 8 & 0xFC;
-                }
-            }
-            FOUND.set(Some(Found { bus, devfn, base, msi }));
-            return;
+    pci::find(|bus, devfn, class| {
+        if class != 0x0C_0330 {
+            return false;
         }
-    }
+        let Some((base, size)) = pci::bar0(bus, devfn) else { return false };
+        paging::map_device(base, size.clamp(0x1_0000, 0x10_0000), paging::UC);
+        if pci::read(bus, devfn, 0) & 0xFFFF == 0x8086 {
+            // Intel boards wire each port to both an old and a new
+            // controller. Take every port the board allows.
+            pci::write(bus, devfn, 0xD8, pci::read(bus, devfn, 0xDC));
+            pci::write(bus, devfn, 0xD0, pci::read(bus, devfn, 0xD4));
+        }
+        let msi = pci::enable(bus, devfn, apic_id, crate::arch::V_USB);
+        FOUND.set(Some(Found { bus, devfn, base, msi }));
+        true
+    });
 }
 
 pub unsafe fn start() {

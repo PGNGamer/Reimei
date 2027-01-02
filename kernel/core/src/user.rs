@@ -365,6 +365,9 @@ unsafe fn start(app: usize) -> bool {
         for i in 0..d.plan.stride * BUFFERS as u64 / BLOCK {
             paging::map_block(root, DISPLAY_VA + i * BLOCK, d.buffers + i * BLOCK, U | W | NX | LENT)?;
         }
+        for (i, page) in crate::sound::pages().iter().enumerate() {
+            paging::map_page(root, AUDIO_VA + i as u64 * PAGE, *page, U | W | NX | LENT)?;
+        }
         Some(entry)
     })();
     let Some(entry) = loaded else {
@@ -372,6 +375,7 @@ unsafe fn start(app: usize) -> bool {
         return false;
     };
     display::reset();
+    crate::sound::silence();
     (*shared_ptr()).app = app as u32;
     let p = Box::into_raw(Box::new(Process {
         root,

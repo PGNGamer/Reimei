@@ -2,7 +2,7 @@
 
 A kernel written from scratch for one job: running a game. It is the start of the ground-up rebuild of Reimei. Everything in this folder is original Rust and assembly; no code from Linux or any other kernel or library is used, only Rust's own `core` and `alloc`.
 
-> **Status: it boots and runs a game in an emulator. It has not been started on a real PC yet.** It cannot run Steam, Proton or existing PC games, and it has no graphics-card, sound, disk or network drivers. The Bazzite-based Reimei in the rest of this repository is untouched and is still the system to install.
+> **Status: it boots and runs a game in an emulator. It has not been started on a real PC yet.** It cannot run Steam, Proton or existing PC games, and it has no graphics-card, disk or network drivers. The Bazzite-based Reimei in the rest of this repository is untouched and is still the system to install.
 
 | Home screen | Daybreak |
 |---|---|
@@ -17,6 +17,7 @@ Both pictures are from the emulator, at 1920x1080.
 - **Home**, a home screen that lists the games on the disk and shows what is in the PC.
 - **Daybreak**, a small first-person game drawn by the CPU across all game cores.
 - USB keyboards and mice plugged straight into the PC (xHCI controllers), including plugging and unplugging while it runs, and PS/2 keyboards and mice.
+- Sound through the PC's own sound chip (Intel HD Audio: speaker, headphone and line-out jacks). A game writes sound straight into the memory the chip is playing, with no system call, so the delay is only the lead the game picks (Daybreak uses about 15 ms). The automatic test records what is played and checks it. Tested in the emulator only; no HDMI or DisplayPort sound, no volume control, no microphone.
 - Picture through the screen the firmware set up, so it needs no graphics driver. Screens wider than 1280 pixels are drawn at half size and scaled up.
 
 ## What makes it a gaming kernel
@@ -70,7 +71,7 @@ Not tested or not there:
 ## Next
 
 1. First start on the test PC from a USB stick.
-2. Sound, and loading and saving files.
+2. Loading and saving files (sound is done).
 3. A first real game as a program on top (a port of an open-source one).
 4. A driver for the test PC's Radeon RX 550, so games are drawn by the graphics card.
 

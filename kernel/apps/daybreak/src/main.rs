@@ -178,7 +178,51 @@ impl Game {
     }
 }
 
+/// A note to play: pitch in Hz (low 16 bits) and length in ms (next 16 bits).
+static NOTE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+fn note(hz: u32, ms: u32) {
+    NOTE.store(ms << 16 | hz, core::sync::atomic::Ordering::SeqCst);
+}
+/// The sound thread: keeps about 15 ms of sound queued, so a note is heard
+/// within about that long of the moment the game asks for it.
+fn sound() {
+    use reimei_sdk::audio;
+    let rate = audio::rate() as f32;
+    if rate == 0.0 {
+        return;
+    }
+    let mut out = audio::Out::new();
+    let (mut hz, mut left, mut total, mut phase) = (0.0f32, 0u32, 1u32, 0.0f32);
+    loop {
+        while out.queued() < 720 {
+            let mut chunk = [[0i16; 2]; 120];
+            for f in chunk.iter_mut() {
+                let new = NOTE.swap(0, core::sync::atomic::Ordering::SeqCst);
+                if new != 0 {
+                    hz = (new & 0xFFFF) as f32;
+                    total = (new >> 16) * rate as u32 / 1000;
+                    left = total;
+                }
+                if left > 0 {
+                    // A soft bell: the note and its octave, fading out.
+                    let fade = left as f32 / total as f32;
+                    let v = (sin(phase) + 0.4 * sin(phase * 2.0)) * fade * fade * 9000.0;
+                    phase += hz * 6.283_185_5 / rate;
+                    if phase > 6.283_185_5 * 64.0 {
+                        phase -= 6.283_185_5 * 64.0;
+                    }
+                    left -= 1;
+                    *f = [v as i16, v as i16];
+                }
+            }
+            out.write(&chunk);
+        }
+        reimei_sdk::time::sleep_us(2000);
+    }
+}
+
 fn main() {
+    reimei_sdk::thread::spawn(sound);
     let sh = shared();
     let (w, h) = (sh.width as usize, sh.height as usize);
     let threads = (sh.game_cores as usize).clamp(1, 8);
@@ -249,12 +293,15 @@ fn main() {
             for l in g.lights.iter_mut().filter(|l| !l.2) {
                 if (l.0 - px) * (l.0 - px) + (l.1 - py) * (l.1 - py) < 0.3 {
                     l.2 = true;
+                    note(880, 350);
                 }
             }
             if g.lights.iter().all(|l| l.2) {
                 g.over = Some(true);
+                note(1320, 900);
             } else if g.left <= 0.0 {
                 g.over = Some(false);
+                note(165, 900);
             }
         }
         let dawn = (1.0 - g.left / SECONDS).clamp(0.0, 1.0);

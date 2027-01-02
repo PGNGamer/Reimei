@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering::SeqCst};
 use reimei_sdk::abi::{self, sys, EV_KEY};
 use reimei_sdk::sync::{wait, wake, Mutex};
-use reimei_sdk::{gfx, input, log, shared, syscall, thread, time};
+use reimei_sdk::{audio, gfx, input, log, shared, syscall, thread, time};
 
 static FAILED: AtomicU32 = AtomicU32::new(0);
 fn check(name: &str, ok: bool) {
@@ -209,6 +209,31 @@ fn main() {
     }
     check("present never blocks", true);
     check("bad buffer refused", unsafe { syscall(sys::PRESENT, 7, 0, 0) } == abi::ERR_INVALID);
+
+    // Sound: play a 440 Hz tone for half a second, and check the card keeps time.
+    if audio::rate() == 0 {
+        log!("INFO no sound on this machine; sound check skipped");
+    } else {
+        let mut out = audio::Out::new();
+        let (p0, t0) = (audio::position(), time::now());
+        let (mut n, mut short) = (0u64, 0u64);
+        while n < audio::rate() / 2 {
+            let mut chunk = [[0i16; 2]; 240];
+            for f in chunk.iter_mut() {
+                let v = (reimei_sdk::math::sin(n as f32 * 440.0 * 6.283_185_5 / audio::rate() as f32) * 12000.0) as i16;
+                *f = [v, v];
+                n += 1;
+            }
+            short += (out.write(&chunk) != chunk.len()) as u64;
+            while out.queued() > 960 {
+                time::sleep_us(1000);
+            }
+        }
+        let played = (audio::position() - p0) * 1_000_000 / audio::rate();
+        let real = time::to_us(time::now() - t0);
+        log!("INFO sound: {} ms of sound played in {} ms", played / 1000, real / 1000);
+        check("sound plays in time", short == 0 && played * 10 > real * 8 && played * 10 < real * 12);
+    }
 
     // Input: the test harness presses Enter when it sees this line.
     let mut ev = input::Events::new();
