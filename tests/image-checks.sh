@@ -6,6 +6,8 @@
 #   image-checks.sh desktop USER        the signed-in desktop of USER
 #   image-checks.sh moved USER          a PC that was updated from the earlier base:
 #                                       the account, files and apps are still there
+#   image-checks.sh windows USER EXE    USER starts the Windows program EXE the way a
+#                                       double-click does; it has to run and do its work
 #
 # Prints one line per check and exits 1 if any line says FAIL.
 
@@ -142,12 +144,49 @@ moved_checks() {
     is "PC name" "$(hostname)" "$(cat /var/lib/reimei-test-hostname 2>/dev/null)"
 }
 
+# EXE is tests' own small Windows program: it writes reimei-windows-test.txt
+# into the folder it is started from.
+windows_checks() {
+    local user="$1" exe="$2" uid home folder shell_pid out rc started took
+    local -a session=()
+    uid="$(id -u "${user}")"
+    home="$(getent passwd "${user}" | cut -d: -f6)"
+    folder="${home}/Downloads/windows-test"
+
+    echo "A Windows program"
+    install -d -o "${user}" -g "${user}" "${home}/Downloads" "${folder}"
+    install -o "${user}" -g "${user}" -m 0644 "${exe}" "${folder}/hello.exe"
+    rm -f "${folder}/reimei-windows-test.txt"
+    # The signed-in desktop's own display, as a double-click would have it
+    shell_pid="$(pgrep -u "${user}" -x plasmashell | head -n 1)"
+    if [[ -n "${shell_pid}" ]]; then
+        mapfile -t session < <(tr '\0' '\n' < "/proc/${shell_pid}/environ" | grep -E '^(DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP)=')
+    fi
+    started="$(date +%s)"
+    # NOKAZE_SKIP_RUNTIMES: without the one-time download of Microsoft's Visual C++
+    # runtime and fonts, which this small program does not need
+    out="$(cd "${folder}" && timeout 1800 runuser -u "${user}" -- env "HOME=${home}" "XDG_RUNTIME_DIR=/run/user/${uid}" \
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" "${session[@]}" NOKAZE_SKIP_RUNTIMES=1 \
+        nokaze-run-exe "${folder}/hello.exe" 2>&1)"
+    rc=$?
+    took=$(( $(date +%s) - started ))
+    out="$(cat "${folder}/reimei-windows-test.txt" 2>/dev/null | tr -d '\r')"$'\n'"${out}"
+    if [[ "${out}" == "written by a Windows program"* ]]; then
+        ok "a Windows .exe started and did its work: ${out%%$'\n'*} (first start took ${took} s, with the one-time download of Steam's runtime)"
+    else
+        bad "the Windows test program did not do its work (exit ${rc}, after ${took} s)"
+        tail -n 60 <<<"${out}" | cut -c1-220 | sed 's/^/          /'
+    fi
+    note "umu-launcher $(cat /usr/share/reimei/umu-launcher-version 2>/dev/null), $(ls /usr/share/steam/compatibilitytools.d 2>/dev/null | paste -sd ' ')"
+}
+
 mode="${1:-system}"
 shift || :
 case "${mode}" in
     system) system_checks "$@" ;;
     desktop) desktop_checks "$@" ;;
     moved) moved_checks "$@" ;;
+    windows) windows_checks "$@" ;;
     *) echo "unknown mode ${mode}" >&2; exit 2 ;;
 esac
 exit "${failed}"

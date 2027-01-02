@@ -296,11 +296,72 @@ first_start_to_desktop() {
     checks desktop "${TEST_USER}"
 }
 
+# A Windows program has to start and do its work. WINDOWS_CHECK=report turns a
+# failure into a warning (it needs a download from Steam's servers), off skips it.
+windows_program() {
+    local wanted="${WINDOWS_CHECK:-required}"
+    [[ "${wanted}" == off ]] && return 0
+    echo "::group::Make a small Windows program"
+    cat > "${WORK}/hello.c" <<'C'
+#include <windows.h>
+#include <stdio.h>
+#include <string.h>
+
+/* Asks Windows which version it is and writes that into a file beside itself. */
+int main(void)
+{
+    char text[200];
+    DWORD written = 0;
+    OSVERSIONINFOA version;
+    HANDLE file;
+
+    ZeroMemory(&version, sizeof version);
+    version.dwOSVersionInfoSize = sizeof version;
+    GetVersionExA(&version);
+    snprintf(text, sizeof text, "written by a Windows program, which was told it runs on Windows %lu.%lu\r\n",
+             (unsigned long)version.dwMajorVersion, (unsigned long)version.dwMinorVersion);
+    file = CreateFileA("reimei-windows-test.txt", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE)
+        return 3;
+    if (!WriteFile(file, text, (DWORD)strlen(text), &written, NULL))
+        return 4;
+    CloseHandle(file);
+    return 0;
+}
+C
+    local made=0
+    if command -v x86_64-w64-mingw32-gcc >/dev/null || sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64 >/dev/null; then
+        if x86_64-w64-mingw32-gcc -O1 -w -o "${WORK}/hello.exe" "${WORK}/hello.c"; then
+            made=1
+            ls -l "${WORK}/hello.exe"
+        fi
+    fi
+    echo "::endgroup::"
+    local passed=0
+    if ((made)); then
+        vm 'cat > /var/tmp/hello.exe' < "${WORK}/hello.exe"
+        vm 'cat > /var/tmp/image-checks.sh' < "${HERE}/image-checks.sh"
+        if vm bash /var/tmp/image-checks.sh windows "${TEST_USER}" /var/tmp/hello.exe; then
+            passed=1
+        fi
+    else
+        echo "  note  the Windows test program could not be made on this machine"
+    fi
+    if ! ((passed)); then
+        if [[ "${wanted}" == required ]]; then
+            failed=1
+        else
+            echo "::warning title=Windows programs::The Windows test program did not run in this build's virtual PC."
+        fi
+    fi
+}
+
 new_pc() {
     install_to_drive "${IMAGE}"
     start_vm
     wait_for_vm 600 || { failed=1; return 0; }
     first_start_to_desktop
+    windows_program
 }
 
 ### A PC that is already in use ################################################
