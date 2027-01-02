@@ -199,6 +199,7 @@ sudo bootc switch ghcr.io/pgngamer/reimei-nvidia-legacy:latest
 
 - **AMD and Intel graphics:** Secure Boot can stay on. The image uses Fedora's kernel, which is signed with a key PCs already trust.
 - **NVIDIA graphics:** switch Secure Boot off in the BIOS for now. The NVIDIA driver's kernel part is compiled during Reimei's build and is not signed yet, and with Secure Boot on the kernel refuses to load it: the screen then runs on a basic driver that is too slow for games. Signing it with a key of Reimei's own, enrolled once on each PC, is planned together with Reimei's own kernel.
+- **If a version cannot start with Secure Boot on** (an image says whose key its kernel is signed with in its `org.reimei.kernel-signer` label), a PC that has it on does not download that version. It keeps running the one it has, its apps are still updated, and the user gets a message about it.
 
 ## Changing it
 

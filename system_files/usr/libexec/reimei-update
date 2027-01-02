@@ -67,7 +67,15 @@ status="$(bootc status --format=json 2>/dev/null)"
 changed="$(jq -r '[.status.booted.incompatible, .status.staged.incompatible] | any' <<<"${status}" 2>/dev/null)"
 booted="$(jq -r '.status.booted.image.image.image // empty' <<<"${status}" 2>/dev/null)"
 staged="$(jq -r '.status.staged.image.image.image // empty' <<<"${status}" 2>/dev/null)"
-if [[ "${changed}" == true ]]; then
+# Not a version that this PC could not start
+/usr/libexec/reimei-secure-boot-check
+secure_boot=$?
+if ((secure_boot == 10)); then
+    log "the newest version does not start while Secure Boot is on, so this PC stays on the one it has. Switch Secure Boot off in the PC's firmware settings (BIOS) to get new versions"
+elif ((secure_boot != 0)); then
+    log "the system update did not finish (no internet?); it is tried again later"
+    failed=1
+elif [[ "${changed}" == true ]]; then
     log "this PC has system packages of its own; updating with rpm-ostree"
     if rpm-ostree upgrade; then
         log "the system is up to date, or the new version takes over at the next restart"
