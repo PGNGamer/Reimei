@@ -577,3 +577,7 @@ echo "::endgroup::"
 echo "::group::Packages in the image"
 rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH} (%{VENDOR})\n' | sort
 echo "::endgroup::"
+
+# What the package manager left behind while building. These folders are filled
+# by the running PC, so the image keeps them empty.
+rm -rf /var/lib/dnf/repos /run/dnf /run/setrans

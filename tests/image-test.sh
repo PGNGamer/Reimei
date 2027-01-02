@@ -60,12 +60,28 @@ echo "Image test in ${WORK}: ${FROM:+from ${FROM} to }${IMAGE}"
 ### Tools ######################################################################
 
 if ! command -v qemu-system-x86_64 >/dev/null || ! command -v pnmtojpeg >/dev/null || ! ls /usr/share/OVMF/OVMF_CODE*.fd >/dev/null 2>&1; then
+    echo "::group::Install QEMU, the UEFI firmware and the picture tools"
     sudo apt-get update -qq
-    sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf netpbm
+    sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf netpbm >/dev/null
+    echo "::endgroup::"
 fi
-OVMF_CODE="$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd 2>/dev/null | head -n 1)"
-OVMF_VARS="$(ls /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd 2>/dev/null | head -n 1)"
-test -n "${OVMF_CODE}" && test -n "${OVMF_VARS}"
+# The first of the given files that exists
+first_file() {
+    local file
+    for file in "$@"; do
+        if [[ -f "${file}" ]]; then
+            echo "${file}"
+            return 0
+        fi
+    done
+    echo "None of these files exist: $*" >&2
+    ls -la /usr/share/OVMF /usr/share/ovmf 2>&1 | head -n 40 >&2 || :
+    return 1
+}
+# The virtual PC's UEFI firmware (no Secure Boot) and its empty settings
+OVMF_CODE="$(first_file /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/ovmf/OVMF_CODE.fd)"
+OVMF_VARS="$(first_file /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd /usr/share/edk2/ovmf/OVMF_VARS.fd)"
+echo "Firmware: ${OVMF_CODE}"
 test -e /dev/kvm || { echo "This machine has no KVM; the image test cannot run here." >&2; exit 1; }
 
 [[ -f "${WORK}/key" ]] || ssh-keygen -q -t ed25519 -N '' -C reimei-image-test -f "${WORK}/key"
