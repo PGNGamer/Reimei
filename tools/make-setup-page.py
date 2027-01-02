@@ -6,7 +6,7 @@
 Embeds the system font (Reimei Sans, made by tools/make-font.py) so the pages look
 the same on the installer USB, where that font is not installed, and writes, for each page, the full document and a
 copy that opens in any web browser:
-    branding/setup/setup-page.html      -> system_files/usr/share/nokaze/setup/index.html, branding/setup/preview.html
+    branding/setup/setup-page.html      -> system_files/usr/share/reimei/setup/index.html, branding/setup/preview.html
     installer/ui/installer-page.html    -> installer/ui/index.html, installer/ui/preview.html
 
 Needs Python 3 with fonttools and brotli (pip install fonttools brotli).
@@ -90,7 +90,7 @@ def build(source, document, preview):
 def main():
     # the first-run setup page the OS shows
     build(ROOT / "branding/setup/setup-page.html",
-          ROOT / "system_files/usr/share/nokaze/setup/index.html",
+          ROOT / "system_files/usr/share/reimei/setup/index.html",
           ROOT / "branding/setup/preview.html")
     # the installer's own screens, shown from the installer USB
     build(ROOT / "installer/ui/installer-page.html",

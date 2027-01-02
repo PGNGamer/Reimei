@@ -2,8 +2,8 @@
 Type=Application
 Name=Reimei Setup
 Comment=Welcome and setup: wallpaper, colours and extra apps
-Exec=nokaze-setup
+Exec=reimei-setup
 Icon=reimei-logo
 Terminal=false
 Categories=Settings;
-StartupWMClass=com.nokaze.Setup
+StartupWMClass=org.reimei.Setup

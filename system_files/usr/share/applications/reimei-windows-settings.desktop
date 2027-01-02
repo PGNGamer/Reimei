@@ -2,7 +2,7 @@
 Type=Application
 Name=Windows Program Settings
 Comment=Settings for Windows programs: Windows version, libraries, graphics, drives
-Exec=nokaze-run-exe --settings
+Exec=reimei-run-exe --settings
 Icon=preferences-system
 Terminal=false
 Categories=Settings;

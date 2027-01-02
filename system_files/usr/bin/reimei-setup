@@ -1,11 +1,11 @@
 #!/usr/bin/python3
 """Reimei Setup: the first-run welcome and setup window.
 
-Shows /usr/share/nokaze/setup/index.html in its own window and carries out the
+Shows /usr/share/reimei/setup/index.html in its own window and carries out the
 choices made on that page: wallpaper, accent colour and extra apps.
 
-    nokaze-setup              open setup
-    nokaze-setup --first-run  open setup only if this user has not been through it
+    reimei-setup              open setup
+    reimei-setup --first-run  open setup only if this user has not been through it
 
 The page can only ask for the actions listed in this file, and only with the
 values listed here. Anything else it sends is ignored.
@@ -20,8 +20,8 @@ import threading
 import urllib.request
 from pathlib import Path
 
-PAGE = "/usr/share/nokaze/setup/index.html"
-MARKER = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "nokaze/setup-done"
+PAGE = "/usr/share/reimei/setup/index.html"
+MARKER = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "reimei/setup-done"
 
 WALLPAPER_DIR = Path("/usr/share/wallpapers")
 ACCENTS = {"#029fdb", "#68c8f0", "#8b7bff", "#3ddc97", "#ff7a45"}
@@ -139,7 +139,7 @@ def main(argv):
     gi.require_version("WebKit", "6.0")
     from gi.repository import Gdk, Gio, GLib, Gtk, WebKit
 
-    app = Gtk.Application(application_id="com.nokaze.Setup")
+    app = Gtk.Application(application_id="org.reimei.Setup")
     state = {}
 
     def emit(message):
@@ -173,8 +173,8 @@ def main(argv):
             state["window"].present()
             return
         manager = WebKit.UserContentManager()
-        manager.connect("script-message-received::nokaze", lambda _m, value: actions.handle(value.to_string()))
-        manager.register_script_message_handler("nokaze", None)
+        manager.connect("script-message-received::reimei", lambda _m, value: actions.handle(value.to_string()))
+        manager.register_script_message_handler("reimei", None)
         view = WebKit.WebView(user_content_manager=manager)
         black = Gdk.RGBA()
         black.parse("#05080d")
