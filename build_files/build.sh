@@ -575,6 +575,14 @@ systemctl enable reimei-mount-drives.service
 
 ### 17. Graphics driver, then the start-up image ##############################
 
+# The certificate a PC with Secure Boot on has to be told to trust, once, for what
+# Reimei signs itself: the NVIDIA driver (sign-modules.sh) and Reimei's kernel.
+# It is in every image, also while the kernel is Fedora's, so that a PC can be
+# prepared before it needs it (reimei-secure-boot-key).
+install -d /usr/share/reimei/secure-boot
+openssl x509 -in /ctx/secure-boot/reimei.pem -outform der -out /usr/share/reimei/secure-boot/reimei.der
+chmod 0644 /usr/share/reimei/secure-boot/reimei.der
+
 bash /ctx/graphics.sh "${GRAPHICS}"
 mkdir -p /usr/share/reimei
 echo "${GRAPHICS}" > /usr/share/reimei/graphics
@@ -599,6 +607,9 @@ for modules_dir in /usr/lib/modules/*/; do
     chmod 0600 "${modules_dir}initramfs.img"
     # The boot logo should be in it
     listing="$(lsinitrd "${modules_dir}initramfs.img" 2>/dev/null || :)"
+    # NVIDIA's driver is signed after this (sign-modules.sh), so an unsigned copy
+    # of it must not be in here
+    [[ "${listing}" != */extra/nvidia* ]]
     if [[ "${listing}" != *"themes/reimei/watermark.png"* ]]; then
         echo "::warning title=Boot logo::The start-up image for ${kernel} does not list Reimei's boot logo."
     fi

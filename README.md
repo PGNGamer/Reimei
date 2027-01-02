@@ -129,7 +129,7 @@ Each extra app shows a plain pictogram. When the PC is online, the window looks 
 - **Games with kernel-level anti-cheat that blocks Linux.** Valorant, Fortnite, the recent Call of Duty and Battlefield games, Apex Legends, Rainbow Six Siege, League of Legends and a few others refuse to run on any Linux system. No setting changes that; those games need Windows. Check a specific game at [areweanticheatyet.com](https://areweanticheatyet.com) and [protondb.com](https://www.protondb.com).
 - **NVIDIA cards older than the GTX 900 series.** NVIDIA no longer makes a driver for them. The older-NVIDIA image covers the GTX 900 and 10 series; it will not get new driver features, and on a laptop with both Intel and NVIDIA graphics the desktop runs on the Intel chip and games use the NVIDIA one.
 - **Xbox wireless controllers, for now.** The drivers for the Xbox wireless adapter and for Xbox controllers over Bluetooth are not part of Linux itself and are not in the image yet. Xbox controllers work with a cable. Those drivers are planned with Reimei's own kernel.
-- **NVIDIA cards with Secure Boot switched on.** See [Secure Boot](#secure-boot).
+- **NVIDIA cards with Secure Boot switched on, until Reimei's key was added.** See [Secure Boot](#secure-boot).
 
 ## One installer for every PC
 
@@ -176,7 +176,9 @@ sudo bootc switch ghcr.io/pgngamer/reimei-nvidia-legacy:latest
 ### Secure Boot
 
 - **AMD and Intel graphics:** Secure Boot can stay on. The image uses Fedora's kernel, which is signed with a key PCs already trust.
-- **NVIDIA graphics:** switch Secure Boot off in the BIOS for now. The NVIDIA driver's kernel part is compiled during Reimei's build and is not signed yet, and with Secure Boot on the kernel refuses to load it: the screen then runs on a basic driver that is too slow for games. Signing it with a key of Reimei's own, enrolled once on each PC, is planned together with Reimei's own kernel.
+- **NVIDIA graphics:** Secure Boot can stay on once the PC was told to trust Reimei's key, because the NVIDIA driver's kernel part is compiled and signed during Reimei's build. Until then the kernel refuses to load it, and the screen runs on a basic driver that is too slow for games. Switching Secure Boot off in the BIOS works as well.
+- **Adding the key, once for each PC:** Reimei shows a message with a "Set it up" button when it is needed, and the steps are explained there. Without the desktop: `sudo /usr/libexec/reimei-secure-boot-key enroll`, restart, press a key on the blue screen, then Enroll MOK, Continue, Yes, the password `reimei`, Reboot.
+- **The key itself:** the public half is `kernel/secure-boot/reimei.pem`. The private half is the repository secret `REIMEI_SECURE_BOOT_KEY`; pull requests do not get it and sign with a throwaway key, and such images are never published.
 - **If a version cannot start with Secure Boot on** (an image says whose key its kernel is signed with in its `org.reimei.kernel-signer` label), a PC that has it on does not download that version. It keeps running the one it has, its apps are still updated, and the user gets a message about it.
 
 ## Changing it
@@ -197,7 +199,6 @@ Every change pushed to the `main` branch rebuilds the images, and installed PCs 
 
 - **Sign the images.** Create a key with `cosign generate-key-pair` (empty password), add the contents of `cosign.key` as a repository secret named `SIGNING_SECRET`, and commit `cosign.pub`. The build then signs every image. Never upload `cosign.key` itself.
 - **Check the licences for what is preinstalled.** Steam and the NVIDIA driver are proprietary and have their own redistribution terms, and the full video codecs are covered by patents in some countries. Fedora's name and logo belong to the Fedora Project; Reimei does not use them, and "built on Fedora" is the accurate way to describe it. Read those terms, or have a lawyer read them, before shipping on hardware you sell.
-- **Sign the NVIDIA driver, and later the kernel, with a key of Reimei's own** so that Secure Boot can stay on for every PC.
 - **Finish the look.** The boot logo, wallpapers, colours, taskbar, menu logo, first-start and setup screens are Reimei's, and the installer starts with Reimei's own screens. Fedora's installer still shows through if those screens fail, with the Reimei name and colours.
 
 ## Where the parts come from

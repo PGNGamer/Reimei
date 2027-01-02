@@ -2,14 +2,26 @@
 # Tells the signed-in user, once per session each:
 #   - that the NVIDIA driver has been downloaded and a restart will switch to it
 #     (see reimei-graphics-match)
-#   - that Secure Boot keeps this PC from getting new versions
-#     (see reimei-secure-boot-check)
+#   - that Secure Boot keeps this PC from getting new versions, or from using its
+#     NVIDIA driver (see reimei-secure-boot-check and reimei-secure-boot-key)
 driver=/var/lib/reimei/graphics-restart-needed
 held=/var/lib/reimei/secure-boot-holds-updates
-told_driver="" told_held=""
+told_driver="" told_secure_boot=""
 
 tell() {
-    notify-send --app-name="Reimei" --icon=reimei-logo --urgency=normal --expire-time=0 "$1" "$2"
+    notify-send --app-name="Reimei" --icon=reimei-logo --urgency=normal --expire-time=0 "$@"
+}
+
+# With a button that opens the guide; waits until the message is answered or closed
+tell_about_key() {
+    [[ "$(tell --action=guide="Set it up" "$1" "$2")" == guide ]] && /usr/libexec/reimei-secure-boot-key guide
+}
+
+# NVIDIA's driver is in this image, there is a card for it, and it did not load
+driver_refused() {
+    compgen -G '/usr/lib/modules/*/extra/nvidia*' >/dev/null || return 1
+    [[ -e /sys/module/nvidia ]] && return 1
+    grep -lx 0x10de /sys/bus/pci/devices/*/vendor >/dev/null 2>&1
 }
 
 for _ in $(seq 1 90); do
@@ -18,11 +30,23 @@ for _ in $(seq 1 90); do
             "Reimei downloaded the driver for this PC's graphics card. Restart the PC to start using it."
         told_driver=1
     fi
-    if [[ -z "${told_held}" && -r "${held}" ]]; then
-        tell "Updates are on hold" \
-            "New versions of Reimei do not start while Secure Boot is on, so this PC stays on the version it has. To get updates, switch Secure Boot off in the PC's firmware settings (BIOS)."
-        told_held=1
+    if [[ -z "${told_secure_boot}" ]]; then
+        key="$(/usr/libexec/reimei-secure-boot-key status)"
+        if [[ "${key}" == missing && -r "${held}" ]]; then
+            tell_about_key "Updates are on hold" \
+                "Secure Boot is on, and this PC does not trust Reimei's newest versions yet. It stays on the version it has until you allow them." &
+            told_secure_boot=1
+        elif [[ "${key}" == missing ]] && driver_refused; then
+            tell_about_key "The graphics driver is not running" \
+                "Secure Boot is on, and this PC does not trust Reimei's NVIDIA driver yet. Games are slow until you allow it." &
+            told_secure_boot=1
+        elif [[ "${key}" != missing && "${key}" != waiting && -r "${held}" ]]; then
+            tell "Updates are on hold" \
+                "The newest version of Reimei does not start while Secure Boot is on, so this PC stays on the version it has. To get updates, switch Secure Boot off in the PC's firmware settings (BIOS)."
+            told_secure_boot=1
+        fi
     fi
-    [[ -n "${told_driver}" && -n "${told_held}" ]] && exit 0
+    [[ -n "${told_driver}" && -n "${told_secure_boot}" ]] && break
     sleep 20
 done
+wait
