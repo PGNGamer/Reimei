@@ -1,0 +1,76 @@
+#!/usr/bin/bash
+# Would a Reimei image start on this PC, as far as Secure Boot is concerned?
+#
+#   reimei-secure-boot-check [IMAGE]     IMAGE defaults to the one this PC follows
+#
+# With Secure Boot on, a PC only starts a kernel that is signed with a key it
+# trusts. Every Reimei image says in a label whose key its kernel is signed with.
+# So a PC with Secure Boot on can leave out an image it could not start, before
+# downloading it, and keep running the version it has.
+#
+# Ends with 0: it starts. 10: it does not. 2: could not be found out (no internet).
+# On 10 it also leaves a note, from which reimei-graphics-notice tells the user.
+set -u
+
+EFIVARS="${REIMEI_EFIVARS:-/sys/firmware/efi/efivars}"
+STATE="${REIMEI_STATE:-/var/lib/reimei}"
+BOOTC="${REIMEI_BOOTC:-bootc}"
+SKOPEO="${REIMEI_SKOPEO:-skopeo}"
+MOKUTIL="${REIMEI_MOKUTIL:-mokutil}"
+NOTE="${STATE}/secure-boot-holds-updates"
+LABEL=org.reimei.kernel-signer
+
+log() { echo "reimei-secure-boot-check: $*"; }
+
+# The last byte of a firmware setting; the four before it are its attributes
+setting() {
+    [[ -r "${EFIVARS}/$1" ]] && od -An -tu1 -j4 -N1 "${EFIVARS}/$1" 2>/dev/null | tr -d ' '
+}
+
+# Whether the key with this certificate (its SHA-256) was enrolled on this PC
+enrolled() {
+    local folder found=1
+    folder="$(mktemp -d)" || return 1
+    if (cd "${folder}" && ${MOKUTIL} --export >/dev/null 2>&1) &&
+        sha256sum "${folder}"/*.der 2>/dev/null | grep -i "^$1 " >/dev/null; then
+        found=0
+    fi
+    rm -rf "${folder}"
+    return "${found}"
+}
+
+starts() {
+    rm -f "${NOTE}"
+    exit 0
+}
+
+[[ "$(setting SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c)" == 1 ]] || starts
+# Secure Boot is on in the firmware, but the check of kernels was switched off
+# on this PC (mokutil --disable-validation)
+[[ "$(setting MokSBStateRT-605dab50-e046-4300-abb6-3dd810dd8b23)" == 1 ]] && starts
+
+image="${1:-}"
+if [[ -z "${image}" ]]; then
+    image="$(${BOOTC} status --format=json 2>/dev/null | jq -r '.status.booted.image.image.image // .spec.image.image // empty' 2>/dev/null)"
+fi
+image="${image#docker://}"
+if [[ -z "${image}" ]]; then
+    log "cannot tell which image this PC follows"
+    exit 2
+fi
+
+if ! about="$(timeout 120 ${SKOPEO} inspect --no-tags "docker://${image}" 2>/dev/null)"; then
+    log "could not ask about ${image} (no internet?)"
+    exit 2
+fi
+# An image without the label is from before Reimei had a kernel of its own, so its
+# kernel is Fedora's
+signer="$(jq -r --arg label "${LABEL}" '.Labels[$label] // "fedora"' <<<"${about}" 2>/dev/null)"
+[[ "${signer}" == fedora ]] && starts
+[[ "${signer}" =~ ^[0-9a-f]{64}$ ]] && enrolled "${signer}" && starts
+
+mkdir -p "${STATE}"
+echo "${image}" > "${NOTE}"
+chmod 0644 "${NOTE}"
+log "${image} has a kernel that this PC does not start while Secure Boot is on (signed by: ${signer:-unknown})"
+exit 10

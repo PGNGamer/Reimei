@@ -19,6 +19,8 @@ html, body { height: 100%; }
 body { margin: 0; background: linear-gradient(135deg, #0b1c28, var(--ink) 55%); color: var(--text); font: 17px/1.55 var(--font); display: grid; grid-template-columns: minmax(260px, 34%) 1fr; }
 button, input, select { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
+/* Headings get the focus on a new screen so that they are read out; they are nothing to press */
+h1:focus-visible, h2:focus-visible { outline: none; }
 h1 { font-size: clamp(30px, 3.4vw, 46px); font-weight: 650; line-height: 1.1; margin: 0 0 12px; text-wrap: balance; }
 p { margin: 0; }
 .muted { color: var(--muted); }
