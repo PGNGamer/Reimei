@@ -1,0 +1,55 @@
+# Test image for the kernel workflow (.github/workflows/build-kernel.yml).
+# Not the Reimei image: it is plain Fedora with Reimei's kernel put in by the
+# same script the real image build uses, so the kernel can be started in a
+# virtual PC before anything depends on it.
+#
+# Build from the repository root, with the kernel packages in kernel/out:
+#   podman build -f kernel/test/Containerfile -t reimei-kernel-test .
+#   podman build -f kernel/test/Containerfile --target nvidia .   (NVIDIA driver build check)
+
+ARG BASE_IMAGE=quay.io/fedora/fedora-kinoite:45
+
+FROM scratch AS ctx
+COPY build_files/kernel /kernel
+COPY kernel/out /kernel-image/rpms
+COPY system_files/usr/lib/sysctl.d /settings/sysctl.d
+COPY system_files/usr/lib/tmpfiles.d /settings/tmpfiles.d
+
+FROM ${BASE_IMAGE} AS boot
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=tmpfs,dst=/tmp \
+    set -eux; \
+    bash /ctx/kernel/install.sh; \
+    cp /ctx/settings/sysctl.d/*.conf /usr/lib/sysctl.d/; \
+    cp /ctx/settings/tmpfiles.d/*.conf /usr/lib/tmpfiles.d/; \
+    kver="$(ls /usr/lib/modules)"; \
+    DRACUT_NO_XATTR=1 dracut --no-hostonly --kver "${kver}" --reproducible --tmpdir /tmp -f "/usr/lib/modules/${kver}/initramfs.img"; \
+    chmod 0600 "/usr/lib/modules/${kver}/initramfs.img"; \
+    dnf5 -y remove kernel-devel kernel-devel-matched; \
+    dnf5 clean all; rm -rf /var/cache/* /var/log/* /var/lib/dnf
+RUN bootc container lint
+
+# Does NVIDIA's driver build for Reimei's kernel? Uses RPM Fusion's packages and
+# Fedora's akmods tool, like the real image build (build_files/graphics.sh):
+# the install step that would compile in the background is held back, and
+# NVIDIA's open kernel module is chosen. The result is thrown away.
+FROM ${BASE_IMAGE} AS nvidia
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=tmpfs,dst=/tmp \
+    set -eux; \
+    bash /ctx/kernel/install.sh; \
+    kver="$(ls /usr/lib/modules)"; \
+    fedora="$(rpm -E %fedora)"; \
+    dnf5 -y install \
+        "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${fedora}.noarch.rpm" \
+        "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${fedora}.noarch.rpm"; \
+    dnf5 -y install akmods; \
+    printf '#!/bin/sh\nexit 0\n' > /usr/sbin/akmods-ostree-post; \
+    echo "%_with_kmod_nvidia_open 1" > /etc/rpm/macros.reimei-nvidia; \
+    dnf5 -y install --setopt=install_weak_deps=False akmod-nvidia; \
+    for _ in $(seq 1 600); do pgrep -x 'akmods|akmodsbuild|rpmbuild' >/dev/null || break; sleep 2; done; \
+    akmods --force --kernels "${kver}" --kmod nvidia || { find /var/cache/akmods -name '*.log' -exec tail -n 120 {} \; ; exit 1; }; \
+    module="$(find "/usr/lib/modules/${kver}/extra" -name 'nvidia.ko*' | head -n 1)"; \
+    test -n "${module}"; \
+    modinfo -F version "${module}"; \
+    modinfo -F vermagic "${module}" | grep -F "${kver} "
