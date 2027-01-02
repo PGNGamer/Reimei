@@ -20,6 +20,7 @@ mod pci;
 mod sched;
 mod serial;
 mod smp;
+mod sound;
 mod sync;
 mod uefi;
 mod usb;
@@ -105,6 +106,7 @@ extern "sysv64" fn kmain(buffers: u64, stack_top: u64) -> ! {
         let plan = display::plan(&info.screen);
         display::init(info.screen, plan, buffers);
         usb::find((*cpu0).apic_id);
+        sound::find((*cpu0).apic_id);
         smp::start(&acpi, info.low_pages);
         input::init();
 
@@ -157,6 +159,7 @@ extern "sysv64" fn kmain(buffers: u64, stack_top: u64) -> ! {
         display::PRESENTER.store(sched::spawn_kernel(0, display::presenter), SeqCst);
         user::SUPERVISOR.store(sched::spawn_kernel(0, user::supervisor), SeqCst);
         usb::start();
+        sound::start();
         sched::idle()
     }
 }

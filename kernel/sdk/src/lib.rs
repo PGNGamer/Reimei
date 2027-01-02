@@ -3,6 +3,7 @@
 
 extern crate alloc;
 
+pub mod audio;
 mod font;
 pub mod gfx;
 mod heap;

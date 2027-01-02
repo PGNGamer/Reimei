@@ -24,6 +24,7 @@ ap.add_argument("--cpus", type=int, default=4)
 ap.add_argument("--cpu", default="IvyBridge")
 ap.add_argument("--mem", type=int, default=2048)
 ap.add_argument("--usb", action="store_true", help="USB keyboard and mouse, and no PS/2 controller at all")
+ap.add_argument("--no-sound", action="store_true", help="a machine with no sound card")
 ap.add_argument("--usb-poll", action="store_true", help="like --usb, but the controller has no interrupt")
 ap.add_argument("--res", help="screen size, e.g. 1920x1080")
 ap.add_argument("--timeout", type=int, default=240)
@@ -52,6 +53,7 @@ qemu = subprocess.Popen(
     # self-test wants the emulator to close on that.
     + (["-device", "qemu-xhci" if args.usb_poll else "nec-usb-xhci,msi=on,msix=off", "-device", "usb-kbd,id=kbd0", "-device", "usb-mouse"] if usb else [])
     + (["-vga", "none", "-device", "VGA,xres={},yres={}".format(*args.res.split("x"))] if args.res else [])
+    + (["-audiodev", f"wav,id=snd,path={out}/sound-{tag}.wav", "-device", "intel-hda" + (",msi=off" if args.usb_poll else ""), "-device", "hda-output,audiodev=snd"] if not args.no_sound else [])
     + (["-device", "isa-debug-exit,iobase=0xf4,iosize=0x04"] if args.mode == "selftest" else []),
     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
 lines = queue.Queue()
@@ -102,6 +104,20 @@ try:
             wait_for("REIMEI-EXIT", 60)
         ok = any("SELFTEST PASS" in l for l in log) and any("REIMEI-EXIT code=0" in l for l in log) \
             and not any("FAILED" in l or "PANIC" in l for l in log)
+        if ok and not args.no_sound:
+            # The emulator recorded what the sound card played: it must be the
+            # self-test's half second of a 440 Hz tone, with no gaps or clicks.
+            import struct, wave
+            qemu.kill(); qemu.wait()
+            w = wave.open(f"{out}/sound-{tag}.wav")
+            d = struct.unpack(f"<{w.getnframes() * 2}h", w.readframes(w.getnframes()))[::2]
+            loud = [i for i, v in enumerate(d) if abs(v) > 1000]
+            seg = d[loud[0]:loud[-1] + 1] if loud else []
+            up = [i for i in range(1, len(seg)) if seg[i - 1] < 0 <= seg[i]]
+            gaps = [b - a for a, b in zip(up, up[1:])]
+            secs, period = len(seg) / w.getframerate(), w.getframerate() / 440
+            ok = bool(gaps) and 0.45 < secs < 0.55 and all(abs(g - period) < 2 for g in gaps)
+            print(f"recorded sound: {secs:.3f} s, {len(up) / secs if secs else 0:.0f} Hz, {'clean' if ok else 'WRONG'}")
     elif args.mode == "crash":
         wait_for("home: ready", args.timeout)
         ok = any("REIMEI-FAULT app=autorun vector=14" in l for l in log) and any("home: ready" in l for l in log) \

@@ -2,7 +2,7 @@
 
 A kernel written from scratch for one job: running a game. It is the start of the ground-up rebuild of Reimei. Everything in this folder is original Rust and assembly; no code from Linux or any other kernel or library is used, only Rust's own `core` and `alloc`.
 
-> **Status: it boots and runs a game in an emulator. It has not been started on a real PC yet.** It cannot run Steam, Proton or existing PC games, and it has no graphics-card, sound, disk or network drivers. The Bazzite-based Reimei in the rest of this repository is untouched and is still the system to install.
+> **Status: it boots and runs a game in an emulator. It has not been started on a real PC yet.** It cannot run Steam, Proton or existing PC games, and it has no graphics-card, disk or network drivers. The Bazzite-based Reimei in the rest of this repository is untouched and is still the system to install.
 
 | Home screen | Daybreak |
 |---|---|
@@ -19,6 +19,7 @@ Both pictures are from the emulator, at 1920x1080.
 - USB keyboards and mice plugged straight into the PC (xHCI controllers), including plugging and unplugging while it runs, and PS/2 keyboards and mice.
 - Picture through the screen the firmware set up, so it needs no graphics driver. On screens wider than 1280 pixels, games are drawn at a half or a third of the size and scaled up; the home screen uses every pixel.
 - **Reimei Sans**, the system font: an original typeface in two weights, in the plain, rounded style of modern phone and desktop interfaces. Programs draw it with smooth edges at any size (`sdk/src/font.rs`).
+- Sound through the PC's own sound chip (Intel HD Audio: speaker, headphone and line-out jacks). A game writes sound straight into the memory the chip is playing, with no system call, so the delay is only the lead the game picks (Daybreak uses about 15 ms). The automatic test records what is played and checks it. Tested in the emulator only; no HDMI or DisplayPort sound, no volume control, no microphone.
 
 ## What makes it a gaming kernel
 
@@ -54,7 +55,7 @@ The **Build and boot-test the kernel** workflow does the same on every change un
 
 Tested in QEMU (software emulation, no hardware acceleration), by `tools/test.py`:
 
-- the self-test program (`apps/selftest`): 20 checks covering system calls, memory, threads and locks, wake-ups between cores, sleep timing, threads sharing a core keeping their floating-point and 256-bit registers, frames, and a key press. Passes on 1, 2 and 4 cores, on an emulated Ivy Bridge processor (the test PC's generation: AVX, no AVX2), on the oldest 64-bit processor QEMU models, and on its newest; and with 2 GB and 10 GB of memory.
+- the self-test program (`apps/selftest`): 21 checks covering system calls, memory, threads and locks, wake-ups between cores, sleep timing, threads sharing a core keeping their floating-point and 256-bit registers, frames, and a key press. Passes on 1, 2 and 4 cores, on an emulated Ivy Bridge processor (the test PC's generation: AVX, no AVX2), on the oldest 64-bit processor QEMU models, and on its newest; and with 2 GB and 10 GB of memory.
 - a program that writes to kernel memory is stopped, and the home screen starts after it;
 - the home screen, starting Daybreak, playing, and F12 back to the home screen, at 1280x800 and 1920x1080;
 - all of that with only a USB keyboard and no PS/2 controller in the machine, on a USB controller with an interrupt and on one without, and with the keyboard pulled out and another plugged in.
@@ -71,7 +72,7 @@ Not tested or not there:
 ## Next
 
 1. First start on the test PC from a USB stick.
-2. Sound, and loading and saving files.
+2. Loading and saving files (sound is done).
 3. A first real game as a program on top (a port of an open-source one).
 4. A driver for the test PC's Radeon RX 550, so games are drawn by the graphics card.
 
