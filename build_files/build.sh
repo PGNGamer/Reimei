@@ -13,18 +13,21 @@ cp -avf /ctx/system_files/. /
 
 # Set permissions here so they survive an upload from Windows or the GitHub website
 chmod 0755 \
-    /usr/libexec/nokaze-first-boot-apps \
-    /usr/libexec/nokaze-windows-shortcuts \
-    /usr/bin/nokaze-run-exe \
-    /usr/bin/nokaze-setup \
+    /usr/libexec/reimei-first-boot-apps \
+    /usr/libexec/reimei-windows-shortcuts \
+    /usr/libexec/reimei-rename \
+    /usr/bin/reimei-run-exe \
+    /usr/bin/reimei-setup \
+    /usr/bin/reimei-files \
     /usr/bin/reimei-task-manager
 chmod 0644 \
-    /usr/lib/systemd/system/nokaze-first-boot-apps.service \
-    /usr/share/applications/nokaze-*.desktop \
-    /usr/share/nokaze/flatpaks.list \
-    /usr/share/nokaze/desktop-layout.js \
-    /usr/share/nokaze/setup/index.html \
-    /etc/xdg/autostart/nokaze-setup.desktop \
+    /usr/lib/systemd/system/reimei-first-boot-apps.service \
+    /usr/share/applications/reimei-*.desktop \
+    /usr/share/reimei/flatpaks.list \
+    /usr/share/reimei/desktop-layout.js \
+    /usr/share/reimei/setup/index.html \
+    /etc/xdg/autostart/reimei-setup.desktop \
+    /etc/xdg/plasma-workspace/env/reimei-rename.sh \
     /etc/xdg/kscreenlockerrc \
     /usr/share/fonts/reimei-sans/*.ttf \
     /usr/share/fontconfig/conf.avail/51-reimei-sans.conf
@@ -84,8 +87,8 @@ test -x "/usr/share/steam/compatibilitytools.d/${GE_DIR}/proton"
 rm -f "/tmp/${GE_FILE}" "/tmp/${GE_SUM:-none}"
 
 ### 3. Windows programs (.exe and .msi) #######################################
-# The tools themselves are in system_files (nokaze-run-exe and
-# nokaze-windows-shortcuts). Here: the icon extractor they use, and making
+# The tools themselves are in system_files (reimei-run-exe and
+# reimei-windows-shortcuts). Here: the icon extractor they use, and making
 # them the default when a .exe or .msi is double-clicked.
 
 # wrestool and icotool, used to give installed Windows programs their own icons
@@ -102,7 +105,7 @@ for mime in \
     application/vnd.microsoft.portable-executable \
     application/x-msi; do
     if ! grep -q "^${mime}=" "${MIME_FILE}"; then
-        sed -i "/^\[Default Applications\]/a ${mime}=nokaze-run-exe.desktop" "${MIME_FILE}"
+        sed -i "/^\[Default Applications\]/a ${mime}=reimei-run-exe.desktop" "${MIME_FILE}"
     fi
 done
 
@@ -120,7 +123,7 @@ for mime in \
     # Read the whole answer first: a pipe into "grep -q" can end the build by
     # closing early (exit 141).
     answer="$(LC_ALL=C gio mime "${mime}")"
-    [[ "${answer%%$'\n'*}" == *nokaze-run-exe.desktop ]]
+    [[ "${answer%%$'\n'*}" == *reimei-run-exe.desktop ]]
 done
 
 ### 4. Name ###################################################################
@@ -212,7 +215,7 @@ test -f "${LAYOUT}"
     echo
     echo "}"
     cat /usr/share/reimei/panel-layout.js
-    cat /usr/share/nokaze/desktop-layout.js
+    cat /usr/share/reimei/desktop-layout.js
 } > /tmp/reimei-layout.js
 install -m 0644 /tmp/reimei-layout.js "${LAYOUT}"
 rm -f /tmp/reimei-layout.js
@@ -230,21 +233,21 @@ kwriteconfig6 --file /etc/xdg/kcm-about-distrorc --group General --key Name "${O
 gtk-update-icon-cache -f /usr/share/icons/hicolor || :
 
 ### 6. Boot logo ##############################################################
-# A Plymouth theme named "nokaze": a copy of the standard spinner theme with
+# A Plymouth theme named "reimei": a copy of the standard spinner theme with
 # the Reimei logo in the middle of a black screen and the spinner below it.
 # The boot screen is stored inside the initramfs, so that is rebuilt at the end.
 
 SPINNER=/usr/share/plymouth/themes/spinner
-THEME=/usr/share/plymouth/themes/nokaze
+THEME=/usr/share/plymouth/themes/reimei
 test -f "${SPINNER}/spinner.plymouth"
 
 # Start from a full copy of the spinner theme, then put the Reimei logo back on top
 cp -R "${SPINNER}/." "${THEME}/"
-cp -f /ctx/system_files/usr/share/plymouth/themes/nokaze/watermark.png "${THEME}/watermark.png"
-mv "${THEME}/spinner.plymouth" "${THEME}/nokaze.plymouth"
+cp -f /ctx/system_files/usr/share/plymouth/themes/reimei/watermark.png "${THEME}/watermark.png"
+mv "${THEME}/spinner.plymouth" "${THEME}/reimei.plymouth"
 
 set_theme_key() {
-    local key="$1" value="$2" file="${THEME}/nokaze.plymouth"
+    local key="$1" value="$2" file="${THEME}/reimei.plymouth"
     if grep -q "^${key}=" "${file}"; then
         sed -i "s|^${key}=.*|${key}=${value}|" "${file}"
     else
@@ -261,7 +264,7 @@ set_theme_key VerticalAlignment .8
 set_theme_key BackgroundStartColor 0x000000
 set_theme_key BackgroundEndColor 0x000000
 
-plymouth-set-default-theme nokaze
+plymouth-set-default-theme reimei
 
 # Rebuild the initramfs with the same options Bazzite uses for its own
 for modules_dir in /usr/lib/modules/*/; do
@@ -288,7 +291,7 @@ dnf5 install -y plasma-setup
 systemctl enable plasma-setup.service
 
 ### 8. Setup window ###########################################################
-# nokaze-setup shows the animated setup page (system_files/usr/share/nokaze/setup)
+# reimei-setup shows the animated setup page (system_files/usr/share/reimei/setup)
 # the first time each user signs in, after the first-start setup above. It is a small GTK window with a web view.
 
 dnf5 install -y webkitgtk6.0 python3-gobject
@@ -299,7 +302,7 @@ rm -f /etc/skel/.config/autostart/bazzite-portal.desktop
 
 ### 9. First-boot apps ########################################################
 
-systemctl enable nokaze-first-boot-apps.service
+systemctl enable reimei-first-boot-apps.service
 
 ### 10. One installer for every graphics card ##################################
 # The installer carries the AMD/Intel image. After the first start,
@@ -498,3 +501,21 @@ echo "::group::KDE first-start setup, for reference"
 systemctl cat plasma-setup.service || :
 rpm -ql plasma-setup | grep -v -E '/locale/|\.mo$|/doc/|/licenses/' | head -n 60 || :
 echo "::endgroup::"
+
+### 14. Reimei Files ##########################################################
+# Reimei's own file manager (system_files/usr/bin/reimei-files, with its page in
+# /usr/share/reimei/files). It uses the same window parts as the Task Manager
+# (section 8 installs them) and standard Linux tools for drives. Here it
+# becomes what opens folders, which is also what the taskbar's file-manager
+# pin starts. "Show in folder" in other apps reaches it through
+# /usr/share/dbus-1/services/org.freedesktop.FileManager1.service.
+# KDE's Dolphin stays installed and in the app menu as the fallback.
+
+dnf5 install -y udisks2 util-linux
+chmod 0644 /usr/share/applications/reimei-files.desktop /usr/share/reimei/files/index.html \
+    /usr/share/dbus-1/services/org.freedesktop.FileManager1.service
+kwriteconfig6 --file /etc/xdg/mimeapps.list --group "Default Applications" --key inode/directory reimei-files.desktop
+# stop the build if the program has a mistake in it
+python3 -c 'import ast; ast.parse(open("/usr/bin/reimei-files").read())'
+reimei-files --help >/dev/null
+gtk-update-icon-cache -f /usr/share/icons/hicolor || :

@@ -2,7 +2,7 @@
 Type=Application
 Name=Remove Windows Programs
 Comment=Uninstall Windows programs
-Exec=nokaze-run-exe --remove
+Exec=reimei-run-exe --remove
 Icon=edit-delete
 Terminal=false
 Categories=Utility;

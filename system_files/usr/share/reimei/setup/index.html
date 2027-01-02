@@ -501,10 +501,10 @@ h1 em { font-style: normal; background: linear-gradient(90deg, var(--deep), var(
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // ---- talking to the operating system ---------------------------------------------------
-  // Inside Reimei this page runs in the setup window, which listens on the "nokaze"
+  // Inside Reimei this page runs in the setup window, which listens on the "reimei"
   // message handler and applies each choice. Anywhere else (a browser, a preview) there is
   // no handler, so the page only acts the choices out and says so in the top bar.
-  const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.nokaze;
+  const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.reimei;
   const live = Boolean(handler);
   const send = (action, data = {}) => {
     if (live) handler.postMessage(JSON.stringify({ action, ...data }));

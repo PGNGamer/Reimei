@@ -10,7 +10,7 @@ Reads branding/logo.png (the full logo, with the kanji) and branding/mark.png
 
 Needs Python 3 with Pillow and NumPy (pip install pillow numpy).
 It rewrites, under system_files/usr/share/:
-    plymouth/themes/nokaze/watermark.png   the boot logo
+    plymouth/themes/reimei/watermark.png   the boot logo
     plymouth/themes/spinner/watermark.png  small logo for the fallback boot theme
     icons/hicolor/<size>/apps/reimei-logo.png   app-menu button and About page
     pixmaps/reimei-logo.png
@@ -47,7 +47,7 @@ def save(image, path, **kwargs):
 
 
 def logos():
-    save(fit(BOOT_LOGO_HEIGHT), SHARE / "plymouth/themes/nokaze/watermark.png", optimize=True)
+    save(fit(BOOT_LOGO_HEIGHT), SHARE / "plymouth/themes/reimei/watermark.png", optimize=True)
     save(fit(48, MARK), SHARE / "plymouth/themes/spinner/watermark.png", optimize=True)
     for size in (16, 22, 24, 32, 48, 64, 128, 256, 512):
         canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
