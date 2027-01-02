@@ -37,6 +37,8 @@ pub mod sys {
     pub const MEM_GROW: u64 = 9;
     pub const LAUNCH: u64 = 10;
     pub const CORE_ID: u64 = 11;
+    /// 1: draw at the screen's own size from now on. 0: back to the game size.
+    pub const FULL_RES: u64 = 12;
 }
 
 pub const OK: i64 = 0;
@@ -96,12 +98,13 @@ pub struct Shared {
     /// Index of the running program in `apps`.
     pub app: u32,
     pub tsc_hz: u64,
-    /// Size of the buffers a game draws into.
+    /// Size of the picture the running program draws: the game size, or the
+    /// screen's own size after FULL_RES.
     pub width: u32,
     pub height: u32,
     /// Distance between the starts of two buffers, in bytes.
     pub buffer_stride: u64,
-    /// The real screen; the kernel scales up by `scale` when presenting.
+    /// The real screen. Games are drawn `scale` times smaller than this.
     pub screen_width: u32,
     pub screen_height: u32,
     pub scale: u32,

@@ -4,6 +4,7 @@
 extern crate alloc;
 
 pub mod audio;
+mod font;
 pub mod gfx;
 mod heap;
 mod mem;
@@ -60,10 +61,9 @@ impl<const N: usize> Default for Text<N> {
 }
 impl<const N: usize> Write for Text<N> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        for &b in s.as_bytes() {
-            if self.len < N && b.is_ascii() {
-                self.buf[self.len] = b;
-                self.len += 1;
+        for c in s.chars() {
+            if self.len + c.len_utf8() <= N {
+                self.len += c.encode_utf8(&mut self.buf[self.len..]).len();
             }
         }
         Ok(())

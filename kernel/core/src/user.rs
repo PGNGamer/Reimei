@@ -315,6 +315,7 @@ pub extern "sysv64" fn syscall(a0: u64, a1: u64, a2: u64, _a3: u64, nr: u64) -> 
                 OK
             }
             sys::PRESENT => display::present(a0),
+            sys::FULL_RES => display::full_res(a0),
             sys::MEM_GROW => {
                 let _g = PROC.lock();
                 mem_grow(&mut *p, a0)

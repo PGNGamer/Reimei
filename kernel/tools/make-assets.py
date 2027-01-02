@@ -3,8 +3,9 @@
 
   python3 tools/make-assets.py      (needs Pillow and the DejaVu fonts)
 
-font.bin  96 characters (space to ~), 8x16, one byte per row, left pixel = top bit.
-          Rendered from DejaVu Sans Mono Bold.
+font.bin  the kernel's error screen: 95 characters (space to ~), 8x16, one byte per
+          row, left pixel = top bit. Rendered from DejaVu Sans Mono Bold. (The system
+          font is made by make-font.py.)
 logo.bin  the Reimei mark from branding/mark.png: width, height (u32 each), then
           one byte of coverage and three of colour per pixel.
 """

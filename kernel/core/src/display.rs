@@ -12,13 +12,16 @@ use alloc::vec::Vec;
 use core::fmt::Write;
 use core::ptr::null_mut;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64, Ordering::SeqCst};
-use reimei_abi::{Shared, BUFFERS, BUF_FREE, BUF_QUEUED, ERR_INVALID, OK};
+use reimei_abi::{Shared, BUFFERS, BUF_FREE, BUF_QUEUED, ERR_AGAIN, ERR_INVALID, OK};
 
 #[derive(Clone, Copy)]
 pub struct Plan {
+    /// The size games are drawn at, and how much that is scaled up.
     pub w: usize,
     pub h: usize,
     pub scale: usize,
+    /// The screen's own size, which a program can ask to draw at instead.
+    pub full: (usize, usize),
     /// Bytes from one buffer to the next.
     pub stride: u64,
 }
@@ -32,6 +35,8 @@ pub static DISPLAY: Global<Display> = Global::new();
 static READY: AtomicBool = AtomicBool::new(false);
 static SHARED: AtomicPtr<Shared> = AtomicPtr::new(null_mut());
 static PENDING: AtomicU32 = AtomicU32::new(0);
+/// The running program draws at the screen's own size.
+static FULL: AtomicBool = AtomicBool::new(false);
 static SUBMIT: [AtomicU64; BUFFERS] = [const { AtomicU64::new(0) }; BUFFERS];
 pub static PRESENTER: AtomicPtr<Thread> = AtomicPtr::new(null_mut());
 
@@ -45,7 +50,8 @@ pub fn plan(screen: &Option<Screen>) -> Plan {
             (s.width / scale, s.height / scale, scale)
         }
     };
-    Plan { w, h, scale, stride: ((w * h * 4) as u64).next_multiple_of(crate::mem::BLOCK) }
+    let full = screen.as_ref().map_or((w, h), |s| (s.width, s.height));
+    Plan { w, h, scale, full, stride: ((full.0 * full.1 * 4) as u64).next_multiple_of(crate::mem::BLOCK) }
 }
 
 pub unsafe fn init(screen: Option<Screen>, plan: Plan, buffers: u64) {
@@ -55,7 +61,7 @@ pub unsafe fn init(screen: Option<Screen>, plan: Plan, buffers: u64) {
         }
     }
     let mut line = Vec::new();
-    line.resize(plan.w * plan.scale, 0u32);
+    line.resize(plan.full.0, 0u32);
     DISPLAY.set(Display { screen, plan, buffers, line });
     SHARED.store(crate::mem::alloc_block().expect("memory") as *mut Shared, SeqCst);
     READY.store(true, SeqCst);
@@ -67,12 +73,33 @@ pub fn shared_ptr() -> *mut Shared {
     SHARED.load(SeqCst)
 }
 
-/// Forget any frame of the program that just ended.
+/// Forget any frame of the program that just ended, and go back to the game size.
 pub unsafe fn reset() {
     PENDING.store(0, SeqCst);
     for b in &shared().buf_state {
         b.store(BUF_FREE, SeqCst);
     }
+    set_size(false);
+}
+
+unsafe fn set_size(full: bool) {
+    let p = DISPLAY.get().plan;
+    let (w, h) = if full { p.full } else { (p.w, p.h) };
+    FULL.store(full, SeqCst);
+    (*shared_ptr()).width = w as u32;
+    (*shared_ptr()).height = h as u32;
+}
+/// Change the size the running program draws at. Only while none of its frames
+/// is on its way to the screen, because a waiting frame has the old size.
+pub unsafe fn full_res(on: u64) -> i64 {
+    if on > 1 {
+        return ERR_INVALID;
+    }
+    if shared().buf_state.iter().any(|b| b.load(SeqCst) != BUF_FREE) {
+        return ERR_AGAIN;
+    }
+    set_size(on == 1);
+    OK
 }
 
 pub unsafe fn present(i: u64) -> i64 {
@@ -95,25 +122,26 @@ unsafe fn copy_to_screen(i: usize) {
     let d = DISPLAY.get();
     let Some(sc) = d.screen else { return };
     let p = d.plan;
+    let (w, h, scale) = if FULL.load(SeqCst) { (p.full.0, p.full.1, 1) } else { (p.w, p.h, p.scale) };
     let src = (d.buffers + i as u64 * p.stride) as *const u32;
     let dst = sc.base as *mut u32;
-    for y in 0..p.h {
-        let row = src.add(y * p.w);
-        if p.scale == 1 && !sc.swap_rb {
-            core::ptr::copy_nonoverlapping(row, dst.add(y * sc.stride), p.w);
+    for y in 0..h {
+        let row = src.add(y * w);
+        if scale == 1 && !sc.swap_rb {
+            core::ptr::copy_nonoverlapping(row, dst.add(y * sc.stride), w);
             continue;
         }
-        for x in 0..p.w {
+        for x in 0..w {
             let mut px = *row.add(x);
             if sc.swap_rb {
                 px = px & 0xFF00_FF00 | (px & 0xFF) << 16 | px >> 16 & 0xFF;
             }
-            for k in 0..p.scale {
-                *d.line.get_unchecked_mut(x * p.scale + k) = px;
+            for k in 0..scale {
+                *d.line.get_unchecked_mut(x * scale + k) = px;
             }
         }
-        for k in 0..p.scale {
-            core::ptr::copy_nonoverlapping(d.line.as_ptr(), dst.add((y * p.scale + k) * sc.stride), d.line.len());
+        for k in 0..scale {
+            core::ptr::copy_nonoverlapping(d.line.as_ptr(), dst.add((y * scale + k) * sc.stride), w * scale);
         }
     }
 }

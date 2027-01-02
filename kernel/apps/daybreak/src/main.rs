@@ -420,7 +420,7 @@ fn main() {
             text!("{} cores drawing {}x{}", threads, w, h),
         ];
         for (i, l) in stats.iter().enumerate() {
-            f.text(w as i32 - 8 - (l.as_str().len() * 8) as i32, 10 + i as i32 * 16, 1, 0x9FE0FF, l.as_str());
+            f.text(w as i32 - 8 - reimei_sdk::gfx::text_width(1, l.as_str()), 10 + i as i32 * 16, 1, 0x9FE0FF, l.as_str());
         }
         match g.over {
             Some(true) => {
