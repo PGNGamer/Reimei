@@ -1,0 +1,1242 @@
+#!/usr/bin/python3
+"""Reimei Files: the file manager.
+
+A GTK window with a web view, like the Task Manager. This file reads folders
+and does the work (copy, move, rename, trash, drives); the page in
+/usr/share/reimei/files draws it.
+
+    reimei-files [FOLDER or FILE ...]   open a window there (a file is shown selected)
+    reimei-files --list FOLDER          print one folder as JSON and exit (for testing)
+    reimei-files --drives               print the drives as JSON and exit (for testing)
+    reimei-files --service              wait for "show in folder" requests from other apps
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import threading
+import time
+import urllib.parse
+import zipfile
+
+PAGE = os.environ.get("REIMEI_FILES_PAGE", "/usr/share/reimei/files/index.html")
+TRASH = "trash:"
+CHUNK = 1024 * 1024
+SYSTEM_MOUNTS = ("/", "/sysroot", "/var", "/var/home", "/home", "/etc", "/usr", "/sysroot/ostree/deploy")
+HIDDEN_MOUNTS = ("/boot", "/boot/efi", "/efi", "[SWAP]")
+SKIP_FILESYSTEMS = ("", "swap", "crypto_LUKS", "LVM2_member", "linux_raid_member", "zfs_member", "squashfs")
+EFI_PARTITION = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2")
+
+
+def home():
+    return os.path.expanduser("~")
+
+
+def uid():
+    return os.getuid()
+
+
+# ---- reading folders --------------------------------------------------------
+
+def list_folder(path):
+    """One folder as a list of short records (short keys: folders can be large)."""
+    items = []
+    with os.scandir(path) as entries:
+        for entry in entries:
+            item = {"n": entry.name}
+            try:
+                link = entry.is_symlink()
+                try:
+                    info = entry.stat()
+                except OSError:
+                    info = entry.stat(follow_symlinks=False)
+                    item["broken"] = 1
+                if link:
+                    item["l"] = 1
+                if stat.S_ISDIR(info.st_mode):
+                    item["d"] = 1
+                else:
+                    item["s"] = info.st_size
+                    if info.st_mode & 0o111 and stat.S_ISREG(info.st_mode):
+                        item["x"] = 1
+                item["m"] = int(info.st_mtime)
+            except OSError:
+                item["broken"] = 1
+            items.append(item)
+    return items
+
+
+def space(path):
+    try:
+        usage = os.statvfs(path)
+        return {"total": usage.f_blocks * usage.f_frsize, "free": usage.f_bavail * usage.f_frsize}
+    except OSError:
+        return {"total": 0, "free": 0}
+
+
+def unique_name(folder, name):
+    """A name that is free in the folder: "photo.png", then "photo (2).png"."""
+    if not os.path.lexists(os.path.join(folder, name)):
+        return name
+    stem, ext = name, ""
+    for double in (".tar.gz", ".tar.xz", ".tar.bz2"):
+        if name.lower().endswith(double) and len(name) > len(double):
+            stem, ext = name[:-len(double)], name[-len(double):]
+            break
+    else:
+        dot = name.rfind(".")
+        if dot > 0 and not os.path.isdir(os.path.join(folder, name)):
+            stem, ext = name[:dot], name[dot:]
+    match = re.fullmatch(r"(.*) \((\d+)\)", stem)
+    number = 2
+    if match:
+        stem, number = match.group(1), int(match.group(2)) + 1
+    while os.path.lexists(os.path.join(folder, f"{stem} ({number}){ext}")):
+        number += 1
+    return f"{stem} ({number}){ext}"
+
+
+def name_problem(name):
+    """Why a name cannot be used, or None."""
+    if not isinstance(name, str) or not name.strip():
+        return "Type a name."
+    if "/" in name or "\0" in name:
+        return "A name cannot contain a slash."
+    if name in (".", ".."):
+        return "That name is reserved."
+    if len(name.encode()) > 255:
+        return "That name is too long."
+    return None
+
+
+def why(error):
+    """An error as one plain sentence."""
+    if isinstance(error, PermissionError):
+        return "You do not have permission to do that here."
+    if isinstance(error, FileNotFoundError):
+        return "It is no longer there."
+    if isinstance(error, FileExistsError):
+        return "Something with that name is already there."
+    if isinstance(error, IsADirectoryError):
+        return "That is a folder."
+    if isinstance(error, OSError) and error.errno == 28:
+        return "There is not enough free space."
+    if isinstance(error, OSError) and error.errno == 30:
+        return "This drive is read-only."
+    if isinstance(error, OSError) and error.errno == 39:
+        return "The folder is not empty."
+    text = getattr(error, "strerror", None) or str(error)
+    return (text[:1].upper() + text[1:]).rstrip(".") + "."
+
+
+# ---- trash (freedesktop.org Trash specification, the same one KDE uses) -----
+
+def trash_folders(mounts=()):
+    base = os.environ.get("XDG_DATA_HOME") or os.path.join(home(), ".local/share")
+    found = [os.path.join(base, "Trash")]
+    for mount in mounts:
+        for candidate in (os.path.join(mount, f".Trash-{uid()}"), os.path.join(mount, ".Trash", str(uid()))):
+            if os.path.isdir(os.path.join(candidate, "files")):
+                found.append(candidate)
+    return found
+
+
+def trash_list(mounts=()):
+    items = []
+    for folder in trash_folders(mounts):
+        files = os.path.join(folder, "files")
+        try:
+            names = os.listdir(files)
+        except OSError:
+            continue
+        top = os.path.dirname(folder.rstrip("/")) if "/.Trash" in folder else ""
+        for name in names:
+            full = os.path.join(files, name)
+            item = {"n": name, "key": full, "from": "", "m": 0}
+            try:
+                info = os.lstat(full)
+                if stat.S_ISDIR(info.st_mode):
+                    item["d"] = 1
+                else:
+                    item["s"] = info.st_size
+            except OSError:
+                continue
+            try:
+                with open(os.path.join(folder, "info", name + ".trashinfo"), encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        key, _, value = line.strip().partition("=")
+                        if key == "Path":
+                            original = urllib.parse.unquote(value)
+                            if not original.startswith("/"):
+                                original = os.path.join(top or "/", original)
+                            item["from"] = original
+                            item["n"] = os.path.basename(original) or name
+                        elif key == "DeletionDate":
+                            try:
+                                item["m"] = int(time.mktime(time.strptime(value[:19], "%Y-%m-%dT%H:%M:%S")))
+                            except ValueError:
+                                pass
+            except OSError:
+                pass
+            items.append(item)
+    return items
+
+
+def trash_entry(key, mounts=()):
+    """(trash folder, name) for a key the page sent, only if it really is in a trash."""
+    key = os.path.normpath(str(key))
+    for folder in trash_folders(mounts):
+        files = os.path.join(folder, "files")
+        if os.path.dirname(key) == files and os.path.lexists(key):
+            return folder, os.path.basename(key)
+    return None, None
+
+
+def remove(path):
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    else:
+        os.unlink(path)
+
+
+def trash_restore(keys, mounts=()):
+    restored, failed = [], []
+    listing = {item["key"]: item for item in trash_list(mounts)}
+    for key in keys:
+        folder, name = trash_entry(key, mounts)
+        item = listing.get(os.path.normpath(str(key)))
+        if not folder or not item or not item["from"]:
+            failed.append([str(key).rsplit("/", 1)[-1], "Where it came from is not known. Drag it out of the Trash instead."])
+            continue
+        try:
+            parent = os.path.dirname(item["from"])
+            os.makedirs(parent, exist_ok=True)
+            target = os.path.join(parent, unique_name(parent, os.path.basename(item["from"])))
+            shutil.move(os.path.join(folder, "files", name), target)
+            try:
+                os.unlink(os.path.join(folder, "info", name + ".trashinfo"))
+            except OSError:
+                pass
+            restored.append(target)
+        except OSError as error:
+            failed.append([item["n"], why(error)])
+    return {"done": restored, "failed": failed}
+
+
+def trash_delete(keys, mounts=()):
+    """Deletes trash entries for good. keys None empties every trash."""
+    failed = []
+    if keys is None:
+        keys = [item["key"] for item in trash_list(mounts)]
+    for key in keys:
+        folder, name = trash_entry(key, mounts)
+        if not folder:
+            continue
+        try:
+            remove(os.path.join(folder, "files", name))
+            try:
+                os.unlink(os.path.join(folder, "info", name + ".trashinfo"))
+            except OSError:
+                pass
+        except OSError as error:
+            failed.append([name, why(error)])
+    return {"failed": failed}
+
+
+# ---- copy and move ----------------------------------------------------------
+
+class Cancelled(Exception):
+    pass
+
+
+class Transfer:
+    """Copies or moves files and folders. run() is called on a worker thread.
+
+    policy says what to do when the name is taken at the destination:
+    "replace" (folders are merged), "skip" or "both" (keep both, new name)."""
+
+    def __init__(self, sources, dest, move, policy="both", progress=None):
+        self.sources, self.dest, self.move, self.policy = sources, dest, move, policy
+        self.progress = progress or (lambda *_: None)
+        self.cancel = threading.Event()
+        self.total = self.done = 0
+        self.failed, self.made = [], []
+        self.last_report = 0.0
+
+    def _report(self, name, force=False):
+        now = time.monotonic()
+        if force or now - self.last_report > 0.1:
+            self.last_report = now
+            self.progress(self.done, self.total, name)
+
+    def _size(self, path):
+        try:
+            info = os.lstat(path)
+        except OSError:
+            return 0
+        if not stat.S_ISDIR(info.st_mode):
+            return info.st_size
+        total = 0
+        for root, _dirs, files in os.walk(path, onerror=lambda _e: None):
+            if self.cancel.is_set():
+                raise Cancelled()
+            for name in files:
+                try:
+                    total += os.lstat(os.path.join(root, name)).st_size
+                except OSError:
+                    pass
+        return total
+
+    def _copy_file(self, source, target):
+        info = os.lstat(source)
+        if stat.S_ISLNK(info.st_mode):
+            if os.path.lexists(target):
+                remove(target)
+            os.symlink(os.readlink(source), target)
+            return
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError("Not a normal file, so it was left out")
+        if os.path.lexists(target) and (os.path.islink(target) or os.path.isdir(target)):
+            remove(target)
+        try:
+            with open(source, "rb") as reader, open(target, "wb") as writer:
+                while True:
+                    if self.cancel.is_set():
+                        raise Cancelled()
+                    block = reader.read(CHUNK)
+                    if not block:
+                        break
+                    writer.write(block)
+                    self.done += len(block)
+                    self._report(os.path.basename(source))
+        except BaseException:
+            try:
+                os.unlink(target)  # never leave half a file behind
+            except OSError:
+                pass
+            raise
+        try:
+            shutil.copystat(source, target, follow_symlinks=False)
+        except OSError:
+            pass  # for example a drive that does not keep permissions
+
+    def _copy_tree(self, source, target):
+        """Returns True when everything inside was copied."""
+        complete = True
+        os.makedirs(target, exist_ok=True)
+        with os.scandir(source) as entries:
+            children = sorted(entry.name for entry in entries)
+        for name in children:
+            if self.cancel.is_set():
+                raise Cancelled()
+            child, child_target = os.path.join(source, name), os.path.join(target, name)
+            try:
+                if os.path.isdir(child) and not os.path.islink(child):
+                    if os.path.lexists(child_target) and not os.path.isdir(child_target):
+                        remove(child_target)
+                    complete = self._copy_tree(child, child_target) and complete
+                else:
+                    self._copy_file(child, child_target)
+            except Cancelled:
+                raise
+            except OSError as error:
+                complete = False
+                self.failed.append([name, why(error)])
+        try:
+            shutil.copystat(source, target, follow_symlinks=False)
+        except OSError:
+            pass
+        return complete
+
+    def _one(self, source):
+        name = os.path.basename(source.rstrip("/"))
+        source_is_folder = os.path.isdir(source) and not os.path.islink(source)
+        real_source, real_dest = os.path.realpath(source), os.path.realpath(self.dest)
+        if source_is_folder and (real_dest == real_source or real_dest.startswith(real_source + os.sep)):
+            raise OSError("A folder cannot be put inside itself")
+        target = os.path.join(self.dest, name)
+        same_place = os.path.realpath(os.path.dirname(source.rstrip("/"))) == real_dest
+        if same_place:
+            if self.move:
+                return  # already there
+            target = os.path.join(self.dest, unique_name(self.dest, name))
+        elif os.path.lexists(target):
+            if self.policy == "skip":
+                return
+            if self.policy == "both":
+                target = os.path.join(self.dest, unique_name(self.dest, name))
+        merging = os.path.lexists(target) and source_is_folder and os.path.isdir(target)
+        if self.move and not merging:
+            try:
+                if os.path.lexists(target):
+                    remove(target)
+                os.rename(source, target)  # instant when both are on the same drive
+                self.made.append(target)
+                return
+            except OSError as error:
+                if error.errno != 18:  # 18: a different drive, so copy and then delete
+                    raise
+        self.made.append(target)
+        if source_is_folder:
+            complete = self._copy_tree(source, target)
+        else:
+            self._copy_file(source, target)
+            complete = True
+        if self.move and complete:
+            remove(source)
+
+    def run(self):
+        """Returns {"failed": [[name, why]], "made": [paths], "cancelled": bool}."""
+        cancelled = False
+        try:
+            if not os.path.isdir(self.dest):
+                raise NotADirectoryError("The destination is not a folder")
+            self.total = sum(self._size(source) for source in self.sources)
+            self._report("", True)
+            for source in self.sources:
+                if self.cancel.is_set():
+                    raise Cancelled()
+                try:
+                    self._one(source)
+                except Cancelled:
+                    raise
+                except OSError as error:
+                    self.failed.append([os.path.basename(source.rstrip("/")), why(error)])
+        except Cancelled:
+            cancelled = True
+        except OSError as error:
+            self.failed.append(["", why(error)])
+        return {"failed": self.failed, "made": self.made, "cancelled": cancelled}
+
+
+def conflicts(sources, dest):
+    """Names already taken at the destination (not counting a copy within the same folder)."""
+    taken = []
+    for source in sources:
+        name = os.path.basename(source.rstrip("/"))
+        if os.path.realpath(os.path.dirname(source.rstrip("/"))) == os.path.realpath(dest):
+            continue
+        if os.path.lexists(os.path.join(dest, name)):
+            taken.append(name)
+    return taken
+
+
+# ---- archives ---------------------------------------------------------------
+
+def is_archive(name):
+    return name.lower().endswith(ARCHIVES)
+
+
+def extract(path):
+    """Unpacks into a new folder beside the archive and returns that folder."""
+    parent, name = os.path.split(path)
+    stem = name
+    for ending in sorted(ARCHIVES, key=len, reverse=True):
+        if name.lower().endswith(ending):
+            stem = name[:-len(ending)] or name
+            break
+    target = os.path.join(parent, unique_name(parent, stem))
+    os.mkdir(target)
+    try:
+        if name.lower().endswith(".zip"):
+            with zipfile.ZipFile(path) as archive:
+                archive.extractall(target)  # zipfile drops "../" and absolute paths itself
+        else:
+            with tarfile.open(path) as archive:
+                archive.extractall(target, filter="data")  # refuses paths outside the folder
+    except BaseException:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
+    return target
+
+
+def compress(paths, cancel=None):
+    """Makes one .zip beside the first item and returns its path."""
+    parent = os.path.dirname(paths[0].rstrip("/"))
+    stem = os.path.basename(paths[0].rstrip("/")) if len(paths) == 1 else (os.path.basename(parent) or "Files")
+    target = os.path.join(parent, unique_name(parent, stem + ".zip"))
+    try:
+        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in paths:
+                path = path.rstrip("/")
+                base = os.path.dirname(path)
+                if os.path.isdir(path) and not os.path.islink(path):
+                    archive.write(path, os.path.relpath(path, base))
+                    for root, dirs, files in os.walk(path):
+                        for name in sorted(dirs + files):
+                            if cancel is not None and cancel.is_set():
+                                raise Cancelled()
+                            full = os.path.join(root, name)
+                            if os.path.islink(full) or not (os.path.isdir(full) or os.path.isfile(full)):
+                                continue
+                            archive.write(full, os.path.relpath(full, base))
+                elif os.path.isfile(path):
+                    archive.write(path, os.path.basename(path))
+    except BaseException:
+        try:
+            os.unlink(target)
+        except OSError:
+            pass
+        raise
+    return target
+
+
+# ---- drives -----------------------------------------------------------------
+
+def os_name():
+    try:
+        with open("/usr/lib/os-release", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("NAME="):
+                    return line.split("=", 1)[1].strip().strip('"') or "Reimei"
+    except OSError:
+        pass
+    return "Reimei"
+
+
+def drives(run=subprocess.run, usage=space):
+    """This PC's drives for the sidebar: the system drive first, then every other
+    partition that holds files, mounted or not."""
+    result = [dict({"name": os_name(), "path": "/", "system": True, "device": ""}, **usage(home()))]
+    try:
+        out = run(["lsblk", "-J", "-b", "-o", "NAME,PATH,LABEL,SIZE,FSTYPE,MOUNTPOINTS,RM,HOTPLUG,TYPE,PARTTYPE,TRAN,MODEL"],
+                  capture_output=True, text=True, timeout=8).stdout
+        tree = json.loads(out).get("blockdevices", [])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return result
+
+    def truthy(value):
+        return value in (True, 1, "1", "true")
+
+    def walk(node, parent):
+        removable = truthy(node.get("rm")) or truthy(node.get("hotplug")) or (node.get("tran") or parent.get("tran")) == "usb" or parent.get("removable", False)
+        here = {"removable": removable, "tran": node.get("tran") or parent.get("tran"), "disk": parent.get("disk") or node.get("path"),
+                "model": (node.get("model") or parent.get("model") or "").strip()}
+        for child in node.get("children") or []:
+            walk(child, here)
+        mounts = [m for m in (node.get("mountpoints") or []) if m]
+        kind, filesystem = node.get("type") or "", node.get("fstype") or ""
+        if kind in ("loop", "ram") or filesystem in SKIP_FILESYSTEMS or (node.get("parttype") or "").lower() == EFI_PARTITION:
+            return
+        if any(m in SYSTEM_MOUNTS or m in HIDDEN_MOUNTS or m.startswith("/sysroot") for m in mounts):
+            return
+        size = int(node.get("size") or 0)
+        label = (node.get("label") or "").strip()
+        if not label:
+            label = (f"{size / 1e9:.0f} GB " if size >= 1e9 else f"{size / 1e6:.0f} MB ") + ("USB drive" if removable else "drive")
+        entry = {"name": label, "device": node.get("path") or "", "disk": here["disk"] or "", "removable": removable,
+                 "path": mounts[0] if mounts else "", "total": size, "free": 0, "filesystem": filesystem}
+        if mounts:
+            entry.update(usage(mounts[0]))
+        result.append(entry)
+
+    for node in tree:
+        walk(node, {})
+    return result
+
+
+def drive_action(action, device, known, run=subprocess.run):
+    """mount, unmount or eject through udisks (the service KDE itself uses)."""
+    entry = next((d for d in known if d.get("device") == device and device), None)
+    if not entry or not re.fullmatch(r"/dev/[\w./-]+", device) or ".." in device:
+        return {"error": "That drive is no longer connected."}
+    steps = {"mount": [["udisksctl", "mount", "-b", device]],
+             "unmount": [["udisksctl", "unmount", "-b", device]],
+             "eject": [["udisksctl", "unmount", "-b", device], ["udisksctl", "power-off", "-b", entry.get("disk") or device]]}.get(action)
+    if not steps:
+        return {"error": "Unknown action."}
+    if action == "eject" and not entry.get("path"):
+        steps = steps[1:]
+    for index, step in enumerate(steps):
+        try:
+            done = run(step, capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.SubprocessError) as error:
+            return {"error": why(error)}
+        if done.returncode != 0 and not (action == "eject" and index == 1):
+            message = (done.stderr or done.stdout or "").strip().splitlines()
+            text = message[-1] if message else "It did not work."
+            if "busy" in text.lower():
+                text = "The drive is in use. Close the files and apps that use it and try again."
+            return {"error": text}
+    path = ""
+    if action == "mount":
+        match = re.search(r" at (/.+?)\.?$", (done.stdout or "").strip())
+        path = match.group(1) if match else ""
+    return {"path": path}
+
+
+# ---- search, sizes, settings ------------------------------------------------
+
+def search(top, text, hidden, stop, found, limit=1000):
+    """Names under a folder that contain the text. Calls found(batch) as it goes."""
+    text, count, batch, last = text.lower(), 0, [], time.monotonic()
+    for root, dirs, files in os.walk(top, onerror=lambda _e: None):
+        if stop.is_set():
+            return
+        if not hidden:
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for name in dirs + files:
+            if (hidden or not name.startswith(".")) and text in name.lower():
+                full = os.path.join(root, name)
+                item = {"n": name, "p": full}
+                try:
+                    info = os.stat(full)
+                    if stat.S_ISDIR(info.st_mode):
+                        item["d"] = 1
+                    else:
+                        item["s"] = info.st_size
+                    item["m"] = int(info.st_mtime)
+                except OSError:
+                    item["broken"] = 1
+                batch.append(item)
+                count += 1
+                if count >= limit:
+                    found(batch, "capped")
+                    return
+        if batch and time.monotonic() - last > 0.15:
+            found(batch, "more")
+            batch, last = [], time.monotonic()
+    if not stop.is_set():
+        found(batch, "done")
+
+
+def measure(paths, stop, report):
+    """Total size and number of files. Calls report(bytes, files, finished)."""
+    total = files = 0
+    last = time.monotonic()
+    for path in paths:
+        try:
+            info = os.lstat(path)
+        except OSError:
+            continue
+        if not stat.S_ISDIR(info.st_mode):
+            total, files = total + info.st_size, files + 1
+            continue
+        for root, _dirs, names in os.walk(path, onerror=lambda _e: None):
+            if stop.is_set():
+                return
+            for name in names:
+                try:
+                    total += os.lstat(os.path.join(root, name)).st_size
+                    files += 1
+                except OSError:
+                    pass
+            if time.monotonic() - last > 0.2:
+                report(total, files, False)
+                last = time.monotonic()
+    report(total, files, True)
+
+
+def settings_path():
+    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home(), ".config"), "reimei-files.json")
+
+
+def load_settings():
+    defaults = {"view": "grid", "sort": "name", "down": False, "hidden": False}
+    try:
+        with open(settings_path(), encoding="utf-8") as f:
+            saved = json.load(f)
+        if isinstance(saved, dict):
+            defaults.update({k: v for k, v in saved.items() if k in defaults and type(v) is type(defaults[k])})
+    except (OSError, ValueError):
+        pass
+    return defaults
+
+
+def save_settings(settings):
+    try:
+        os.makedirs(os.path.dirname(settings_path()), exist_ok=True)
+        with open(settings_path(), "w", encoding="utf-8") as f:
+            json.dump(settings, f)
+    except OSError:
+        pass
+
+
+def places():
+    """The folders at the top of the sidebar: only the ones that exist."""
+    found = [["Home", home(), "home"]]
+    names = {"DESKTOP": ("Desktop", "desktop"), "DOCUMENTS": ("Documents", "documents"), "DOWNLOAD": ("Downloads", "downloads"),
+             "MUSIC": ("Music", "music"), "PICTURES": ("Pictures", "pictures"), "VIDEOS": ("Videos", "videos")}
+    folders = {}
+    try:
+        config = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home(), ".config"), "user-dirs.dirs")
+        with open(config, encoding="utf-8") as f:
+            for line in f:
+                match = re.match(r'XDG_(\w+)_DIR="(.*)"', line.strip())
+                if match:
+                    folders[match.group(1)] = match.group(2).replace("$HOME", home())
+    except OSError:
+        pass
+    for key, (label, icon) in names.items():
+        path = folders.get(key) or os.path.join(home(), label)
+        if os.path.isdir(path) and os.path.realpath(path) != os.path.realpath(home()):
+            found.append([os.path.basename(path.rstrip("/")) or label, path, icon])
+    games = os.path.join(home(), "Games")
+    if os.path.isdir(games):
+        found.append(["Games", games, "games"])
+    return found
+
+
+def clean(path):
+    """A path from the page as an absolute, normal path ("~" allowed)."""
+    path = str(path or "").strip()
+    if path.startswith("file://"):
+        path = urllib.parse.unquote(urllib.parse.urlparse(path).path)
+    if path == "~" or path.startswith("~/"):
+        path = home() + path[1:]
+    if not path.startswith("/"):
+        path = os.path.join(home(), path)
+    return os.path.normpath(path)
+
+
+# ---- the window -------------------------------------------------------------
+
+def main(argv):
+    if "--list" in argv:
+        path = clean(argv[argv.index("--list") + 1]) if len(argv) > argv.index("--list") + 1 else home()
+        print(json.dumps({"path": path, "items": list_folder(path), **space(path)}))
+        return 0
+    if "--drives" in argv:
+        print(json.dumps(drives(), indent=1))
+        return 0
+    if "-h" in argv or "--help" in argv:
+        print(__doc__.strip())
+        return 0
+
+    # WebKit's default renderer draws incorrectly with some NVIDIA drivers
+    os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+    import gi
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    gi.require_version("WebKit", "6.0")
+    from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, WebKit
+
+    app = Gtk.Application(application_id="org.reimei.Files", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+    shared = {"clip": None, "drives": [], "windows": [], "settings": load_settings(), "partitions": ""}
+    thumb_types = set()
+    for image_format in GdkPixbuf.Pixbuf.get_formats():
+        thumb_types.update("." + e.lower() for e in image_format.get_extensions())
+    thumb_folder = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(home(), ".cache"), "reimei-files", "thumbnails")
+
+    def mounts():
+        return [d["path"] for d in shared["drives"] if d.get("path") and not d.get("system")]
+
+    def in_thread(work, *args):
+        threading.Thread(target=work, args=args, daemon=True).start()
+
+    class Window:
+        def __init__(self, path, select=None):
+            self.start, self.select = path, select
+            self.monitor = self.monitored = None
+            self.jobs, self.tokens, self.refresh_timer = {}, {}, 0
+            self.thumb_queue, self.thumb_busy = [], False
+            manager = WebKit.UserContentManager()
+            manager.connect("script-message-received::reimei", self.on_message)
+            manager.register_script_message_handler("reimei", None)
+            self.view = WebKit.WebView(user_content_manager=manager)
+            self.view.get_settings().set_enable_developer_extras(os.environ.get("REIMEI_FILES_DEBUG") == "1")
+            self.view.connect("decide-policy", self.on_policy)
+            self.view.connect("context-menu", lambda *_: True)  # the page has its own
+            self.view.load_uri("file://" + PAGE)
+            self.window = Gtk.ApplicationWindow(application=app, title="Files")
+            self.window.set_default_size(1120, 720)
+            self.window.set_icon_name("reimei-files")
+            self.window.set_child(self.view)
+            self.window.connect("close-request", self.on_close)
+            self.window.present()
+            shared["windows"].append(self)
+
+        # -- talking to the page
+        def send(self, kind, data):
+            script = f"window.ReimeiFiles && window.ReimeiFiles.receive({json.dumps(kind)}, {json.dumps(data)})"
+            self.view.evaluate_javascript(script, -1, None, None, None, None)
+
+        def later(self, kind, data):
+            GLib.idle_add(lambda: self.send(kind, data) and False)
+
+        def on_policy(self, _view, decision, kind):
+            if kind in (WebKit.PolicyDecisionType.NAVIGATION_ACTION, WebKit.PolicyDecisionType.NEW_WINDOW_ACTION):
+                uri = decision.get_navigation_action().get_request().get_uri() or ""
+                if uri.split("#")[0] != "file://" + PAGE:
+                    decision.ignore()  # the window only ever shows its own page
+                    return True
+            return False
+
+        def on_close(self, _window):
+            for job in self.jobs.values():
+                job.cancel.set()
+            for token in self.tokens.values():
+                token.set()
+            if self.monitor:
+                self.monitor.cancel()
+            if self in shared["windows"]:
+                shared["windows"].remove(self)
+            return False
+
+        def on_message(self, _manager, value):
+            try:
+                message = json.loads(value.to_string())
+            except (ValueError, AttributeError):
+                return
+            if not isinstance(message, dict):
+                return
+            handler = getattr(self, "do_" + str(message.get("action")), None)
+            call = message.get("id")
+            if not handler:
+                return
+            try:
+                answer = handler(message)
+            except OSError as error:
+                answer = {"error": why(error)}
+            except (KeyError, TypeError, ValueError, GLib.Error) as error:
+                answer = {"error": getattr(error, "message", None) or "That did not work."}
+            if answer is not None:
+                self.send("reply", {"id": call, "data": answer})
+
+        def reply_later(self, message, work):
+            """Runs work() on a thread and answers the page's call with its result."""
+            call = message.get("id")
+
+            def run():
+                try:
+                    answer = work()
+                except OSError as error:
+                    answer = {"error": why(error)}
+                except Cancelled:
+                    answer = {"cancelled": True}
+                except (tarfile.TarError, zipfile.BadZipFile, ValueError, RuntimeError):
+                    answer = {"error": "The archive is damaged or not a kind that can be opened here."}
+                self.later("reply", {"id": call, "data": answer})
+            in_thread(run)
+
+        # -- folders
+        def do_start(self, _message):
+            shared["drives"] = drives()
+            return {"home": home(), "places": places(), "drives": shared["drives"], "start": self.start, "select": self.select,
+                    "settings": shared["settings"], "user": uid()}
+
+        def watch(self, path):
+            if self.monitored == path:
+                return
+            if self.monitor:
+                self.monitor.cancel()
+            self.monitor, self.monitored = None, path
+            targets = [os.path.join(folder, "files") for folder in trash_folders(mounts())][:1] if path == TRASH else [path]
+            try:
+                self.monitor = Gio.File.new_for_path(targets[0]).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+                self.monitor.connect("changed", self.on_changed)
+            except GLib.Error:
+                self.monitor = None
+
+        def on_changed(self, *_):
+            if not self.refresh_timer:
+                def fire():
+                    self.refresh_timer = 0
+                    self.send("changed", {"path": self.monitored})
+                    return False
+                self.refresh_timer = GLib.timeout_add(350, fire)
+
+        def do_list(self, message):
+            if message.get("path") == TRASH:
+                self.watch(TRASH)
+                self.window.set_title("Trash")
+                return {"path": TRASH, "items": trash_list(mounts()), "writable": False, "total": 0, "free": 0}
+            path = clean(message.get("path"))
+
+            def work():
+                items = list_folder(path)
+                answer = {"path": path, "items": items, "writable": os.access(path, os.W_OK), **space(path)}
+                GLib.idle_add(lambda: (self.watch(path), self.window.set_title(os.path.basename(path) or os_name())) and False)
+                return answer
+            self.reply_later(message, work)
+
+        def do_mkdir(self, message):
+            folder, name = clean(message["path"]), message.get("name")
+            problem = name_problem(name)
+            if problem:
+                return {"error": problem}
+            os.mkdir(os.path.join(folder, name))
+            return {"name": name}
+
+        def do_rename(self, message):
+            path, name = clean(message["path"]), message.get("name")
+            problem = name_problem(name)
+            if problem:
+                return {"error": problem}
+            target = os.path.join(os.path.dirname(path), name)
+            if os.path.lexists(target):
+                return {"error": "Something with that name is already there."}
+            os.rename(path, target)
+            return {"name": name}
+
+        def do_setting(self, message):
+            key, value = message.get("key"), message.get("value")
+            current = shared["settings"]
+            if key in current and type(value) is type(current[key]):
+                current[key] = value
+                save_settings(current)
+
+        # -- opening
+        def launch_context(self):
+            return Gdk.Display.get_default().get_app_launch_context()
+
+        def do_open(self, message):
+            failed = []
+            for path in [clean(p) for p in message.get("paths", [])][:20]:
+                try:
+                    if path.endswith(".desktop"):
+                        entry = Gio.DesktopAppInfo.new_from_filename(path)
+                        if entry and (os.access(path, os.X_OK) or path.startswith(("/usr/share/applications/", "/var/lib/flatpak/"))):
+                            entry.launch([], self.launch_context())
+                            continue
+                    Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), self.launch_context())
+                except GLib.Error:
+                    failed.append([os.path.basename(path), "No app is set up to open this kind of file. Use Open with."])
+            return {"failed": failed}
+
+        def content_type(self, path):
+            info = Gio.File.new_for_path(path).query_info("standard::content-type", Gio.FileQueryInfoFlags.NONE, None)
+            return info.get_content_type() or "application/octet-stream"
+
+        def do_apps(self, message):
+            kind = self.content_type(clean(message["path"]))
+            chosen = Gio.AppInfo.get_default_for_type(kind, False)
+            seen, apps = set(), []
+            for entry in ([chosen] if chosen else []) + list(Gio.AppInfo.get_recommended_for_type(kind)) + list(Gio.AppInfo.get_all()):
+                if not entry or entry.get_id() in seen or not entry.should_show():
+                    continue
+                seen.add(entry.get_id())
+                apps.append({"id": entry.get_id(), "name": entry.get_display_name(), "fits": len(apps) < 1 + len(Gio.AppInfo.get_recommended_for_type(kind))})
+            apps = [a for a in apps if a["fits"]] + sorted((a for a in apps if not a["fits"]), key=lambda a: a["name"].lower())
+            return {"apps": apps, "default": chosen.get_id() if chosen else ""}
+
+        def do_open_with(self, message):
+            entry = Gio.DesktopAppInfo.new(str(message.get("app")))
+            if not entry:
+                return {"error": "That app is no longer installed."}
+            paths = [clean(p) for p in message.get("paths", [])]
+            entry.launch_uris([Gio.File.new_for_path(p).get_uri() for p in paths], self.launch_context())
+            if message.get("always") is True and paths:
+                entry.set_as_default_for_type(self.content_type(paths[0]))
+            return {}
+
+        def do_run(self, message):
+            path = clean(message["path"])
+            if not os.path.isfile(path):
+                return {"error": "It is no longer there."}
+            if message.get("allow") is True and not os.access(path, os.X_OK):
+                os.chmod(path, os.stat(path).st_mode | 0o100)
+            if not os.access(path, os.X_OK):
+                return {"error": "This file is not allowed to run as a program yet.", "blocked": True}
+            subprocess.Popen([path], cwd=os.path.dirname(path), start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return {}
+
+        def do_terminal(self, message):
+            path = clean(message["path"])
+            for command in (["ptyxis", "--new-window", "-d", path], ["konsole", "--workdir", path],
+                            ["kgx", "--working-directory", path], ["gnome-terminal", "--working-directory", path], ["xterm"]):
+                if shutil.which(command[0]):
+                    subprocess.Popen(command, cwd=path, start_new_session=True, stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return {}
+            return {"error": "No terminal app was found."}
+
+        def do_window(self, message):
+            Window(clean(message.get("path")))
+
+        # -- clipboard
+        def clipboard(self):
+            return Gdk.Display.get_default().get_clipboard()
+
+        def do_clip(self, message):
+            paths = [clean(p) for p in message.get("paths", [])]
+            shared["clip"] = {"paths": paths, "cut": message.get("cut") is True}
+            try:  # so that Paste in other apps works too
+                files = Gdk.FileList.new_from_list([Gio.File.new_for_path(p) for p in paths])
+                self.clipboard().set_content(Gdk.ContentProvider.new_for_value(files))
+            except (AttributeError, TypeError, GLib.Error):
+                pass
+            return {}
+
+        def do_copy_text(self, message):
+            shared["clip"] = None
+            self.clipboard().set(str(message.get("text", "")))
+            return {}
+
+        def do_paste(self, message):
+            dest = clean(message["path"])
+            board, clip = self.clipboard(), shared["clip"]
+            if clip and board.is_local():
+                message.update(paths=clip["paths"], move=clip["cut"])
+                return self.do_transfer(message)
+
+            def got(source, result):
+                try:
+                    files = [f.get_path() for f in source.read_value_finish(result).get_files() if f.get_path()]
+                except (GLib.Error, AttributeError, TypeError):
+                    files = []
+                if not files:
+                    self.send("reply", {"id": message.get("id"), "data": {"empty": True}})
+                    return
+                message.update(paths=files, move=False, policy=message.get("policy") or "both")
+                answer = self.do_transfer(message)
+                if answer is not None:
+                    self.send("reply", {"id": message.get("id"), "data": answer})
+            try:
+                board.read_value_async(Gdk.FileList, GLib.PRIORITY_DEFAULT, None, got)
+            except (GLib.Error, TypeError):
+                return {"empty": True}
+
+        # -- copy, move, delete
+        def do_transfer(self, message):
+            sources = [clean(p) for p in message.get("paths", [])]
+            dest, move, policy = clean(message.get("dest") or message.get("path")), message.get("move") is True, message.get("policy")
+            if not sources:
+                return {"empty": True}
+            if policy not in ("replace", "skip", "both"):
+                taken = conflicts(sources, dest)
+                if taken:
+                    return {"conflicts": taken, "paths": sources, "dest": dest, "move": move}
+                policy = "both"
+            clip = shared["clip"]
+            if move and clip and clip["cut"] and clip["paths"] == sources:
+                shared["clip"] = None  # what was cut has been pasted
+            job_id = str(message.get("id"))
+            job = Transfer(sources, dest, move, policy,
+                           lambda done, total, name: self.later("progress", {"job": job_id, "done": done, "total": total, "name": name, "move": move}))
+            self.jobs[job_id] = job
+
+            def work():
+                answer = job.run()
+                GLib.idle_add(lambda: self.jobs.pop(job_id, None) and False)
+                self.later("progress", {"job": job_id, "finished": True})
+                return dict(answer, made=[os.path.basename(p) for p in answer["made"]], dest=dest)
+            self.reply_later(message, work)
+
+        def do_cancel(self, message):
+            job = self.jobs.get(str(message.get("job")))
+            if job:
+                job.cancel.set()
+            token = self.tokens.get(str(message.get("token")))
+            if token:
+                token.set()
+
+        def do_trash(self, message):
+            failed = []
+            for path in [clean(p) for p in message.get("paths", [])]:
+                try:
+                    Gio.File.new_for_path(path).trash(None)
+                except GLib.Error as error:
+                    text = "This drive has no Trash. Use Delete for good instead." if error.matches(Gio.io_error_quark(), Gio.IOErrorEnum.NOT_SUPPORTED) else (error.message or "It could not be moved to the Trash.")
+                    failed.append([os.path.basename(path), text])
+            return {"failed": failed}
+
+        def do_delete(self, message):
+            paths = [clean(p) for p in message.get("paths", [])]
+            from_trash = message.get("trash") is True
+
+            def work():
+                if from_trash:
+                    return trash_delete(paths, mounts())
+                failed = []
+                for path in paths:
+                    try:
+                        remove(path)
+                    except OSError as error:
+                        failed.append([os.path.basename(path), why(error)])
+                return {"failed": failed}
+            self.reply_later(message, work)
+
+        def do_empty_trash(self, message):
+            self.reply_later(message, lambda: trash_delete(None, mounts()))
+
+        def do_restore(self, message):
+            keys = list(message.get("paths", []))
+            self.reply_later(message, lambda: trash_restore(keys, mounts()))
+
+        def do_extract(self, message):
+            path = clean(message["path"])
+            self.reply_later(message, lambda: {"name": os.path.basename(extract(path))})
+
+        def do_compress(self, message):
+            paths = [clean(p) for p in message.get("paths", [])]
+            self.reply_later(message, lambda: {"name": os.path.basename(compress(paths))})
+
+        # -- details
+        def do_details(self, message):
+            paths = [clean(p) for p in message.get("paths", [])]
+            token_id = str(message.get("token"))
+            stop = self.tokens[token_id] = threading.Event()
+            answer = {"count": len(paths)}
+            if len(paths) == 1:
+                path = paths[0]
+                info = os.lstat(path)
+                kind = self.content_type(path)
+                answer.update(name=os.path.basename(path) or path, where=os.path.dirname(path), folder=stat.S_ISDIR(os.stat(path).st_mode) if os.path.exists(path) else False,
+                              kind=Gio.content_type_get_description(kind), modified=int(info.st_mtime), link=os.readlink(path) if stat.S_ISLNK(info.st_mode) else "",
+                              writable=os.access(path, os.W_OK), runs=bool(info.st_mode & 0o100), mine=info.st_uid == uid())
+            in_thread(measure, paths, stop, lambda size, files, finished: self.later("size", {"token": token_id, "size": size, "files": files, "finished": finished}))
+            return answer
+
+        def do_runnable(self, message):
+            path = clean(message["path"])
+            mode = os.stat(path).st_mode
+            os.chmod(path, (mode | 0o100) if message.get("on") is True else (mode & ~0o111))
+            return {}
+
+        def do_search(self, message):
+            token_id = str(message.get("token"))
+            stop = self.tokens[token_id] = threading.Event()
+            top, text, hidden = clean(message["path"]), str(message.get("text", "")), message.get("hidden") is True
+            in_thread(search, top, text, hidden, stop,
+                      lambda batch, state: self.later("found", {"token": token_id, "items": batch, "capped": state == "capped", "done": state != "more"}))
+            return {}
+
+        # -- small pictures of image files
+        def do_thumbs(self, message):
+            self.thumb_queue = [clean(p) for p in message.get("paths", [])][:400]
+            if not self.thumb_busy:
+                self.thumb_busy = True
+                in_thread(self.make_thumbs)
+
+        def make_thumbs(self):
+            while True:
+                try:
+                    path = self.thumb_queue.pop(0)
+                except IndexError:
+                    self.thumb_busy = False
+                    return
+                try:
+                    info = os.stat(path)
+                    if os.path.splitext(path)[1].lower() not in thumb_types or info.st_size > 64 * 1024 * 1024:
+                        continue
+                    key = hashlib.sha1(f"{path}|{info.st_mtime_ns}|{info.st_size}".encode()).hexdigest()
+                    target = os.path.join(thumb_folder, key + ".png")
+                    if not os.path.exists(target):
+                        os.makedirs(thumb_folder, exist_ok=True)
+                        picture = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 192, 192, True)
+                        picture.savev(target + ".part", "png", [], [])
+                        os.replace(target + ".part", target)
+                    self.later("thumb", {"path": path, "src": "file://" + urllib.parse.quote(target)})
+                except (OSError, GLib.Error):
+                    continue
+
+        # -- drives
+        def do_drives(self, message):
+            def work():
+                shared["drives"] = found = drives()
+                return {"drives": found}
+            self.reply_later(message, work)
+
+        def do_drive(self, message):
+            action, device, known = str(message.get("do")), str(message.get("device")), list(shared["drives"])
+
+            def work():
+                answer = drive_action(action, device, known)
+                shared["drives"] = answer["drives"] = drives()
+                if action == "mount" and not answer.get("path") and not answer.get("error"):
+                    answer["path"] = next((d["path"] for d in answer["drives"] if d.get("device") == device), "")
+                return answer
+            self.reply_later(message, work)
+
+    def tell_all(kind, data):
+        for window in shared["windows"]:
+            window.send(kind, data)
+
+    def drives_changed(*_):
+        def work():
+            shared["drives"] = found = drives()
+            GLib.idle_add(lambda: tell_all("drives", {"drives": found}) and False)
+        in_thread(work)
+
+    def watch_partitions():
+        # a drive that is plugged in shows up here before anything is mounted
+        try:
+            with open("/proc/partitions", encoding="utf-8") as f:
+                now = f.read()
+        except OSError:
+            now = ""
+        if now != shared["partitions"]:
+            if shared["partitions"]:
+                drives_changed()
+            shared["partitions"] = now
+        return True
+
+    def prune_thumbnails():
+        try:
+            files = sorted((e.stat().st_atime, e.path) for e in os.scandir(thumb_folder))
+            for _when, path in files[:max(0, len(files) - 4000)]:
+                os.unlink(path)
+        except OSError:
+            pass
+
+    def open_target(target, cwd=None):
+        """A window for a folder; a file opens its folder with the file selected."""
+        if target.startswith("trash:"):
+            return Window(TRASH)
+        path = clean(target if target.startswith(("/", "~", "file://")) else os.path.join(cwd or home(), target))
+        if os.path.isdir(path):
+            return Window(path)
+        parent = os.path.dirname(path)
+        return Window(parent if os.path.isdir(parent) else home(), os.path.basename(path) if os.path.lexists(path) else None)
+
+    def on_command_line(_app, command_line):
+        arguments = [a for a in command_line.get_arguments()[1:]]
+        targets = [a for a in arguments if not a.startswith("--")]
+        if "--service" in arguments and not targets:
+            app.hold()
+            GLib.timeout_add_seconds(20, lambda: app.release() and False)
+            return 0
+        for target in targets or [home()]:
+            open_target(target, command_line.get_cwd())
+        return 0
+
+    # "Show in folder" in browsers, Steam and other apps (org.freedesktop.FileManager1)
+    INTERFACE = """<node><interface name='org.freedesktop.FileManager1'>
+      <method name='ShowFolders'><arg type='as' name='URIs' direction='in'/><arg type='s' name='StartupId' direction='in'/></method>
+      <method name='ShowItems'><arg type='as' name='URIs' direction='in'/><arg type='s' name='StartupId' direction='in'/></method>
+      <method name='ShowItemProperties'><arg type='as' name='URIs' direction='in'/><arg type='s' name='StartupId' direction='in'/></method>
+    </interface></node>"""
+
+    def on_show(_connection, _sender, _path, _interface, method, parameters, invocation):
+        uris = parameters.unpack()[0]
+        for uri in uris[:8]:
+            path = clean(uri)
+            if method == "ShowFolders" and os.path.isdir(path):
+                Window(path)
+            else:
+                open_target(path)
+        invocation.return_value(None)
+
+    def on_startup(_app):
+        try:
+            connection = app.get_dbus_connection()
+            if connection:
+                info = Gio.DBusNodeInfo.new_for_xml(INTERFACE).interfaces[0]
+                connection.register_object("/org/freedesktop/FileManager1", info, on_show, None, None)
+                Gio.bus_own_name_on_connection(connection, "org.freedesktop.FileManager1", Gio.BusNameOwnerFlags.NONE, None, None)
+        except (GLib.Error, TypeError):
+            pass  # "show in folder" is an extra; the file manager works without it
+        try:
+            shared["mount_monitor"] = Gio.UnixMountMonitor.get()
+            shared["mount_monitor"].connect("mounts-changed", drives_changed)
+        except (AttributeError, GLib.Error):
+            pass
+        watch_partitions()
+        GLib.timeout_add_seconds(3, watch_partitions)
+        in_thread(prune_thumbnails)
+
+    app.connect("startup", on_startup)
+    app.connect("command-line", on_command_line)
+    return app.run([argv[0]] + [a for a in argv[1:]])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -16,7 +16,8 @@ chmod 0755 \
     /usr/libexec/nokaze-first-boot-apps \
     /usr/libexec/nokaze-windows-shortcuts \
     /usr/bin/nokaze-run-exe \
-    /usr/bin/nokaze-setup
+    /usr/bin/nokaze-setup \
+    /usr/bin/reimei-files
 chmod 0644 \
     /usr/lib/systemd/system/nokaze-first-boot-apps.service \
     /usr/share/applications/nokaze-*.desktop \
@@ -416,3 +417,21 @@ echo "::group::KDE first-start setup, for reference"
 systemctl cat plasma-setup.service || :
 rpm -ql plasma-setup | grep -v -E '/locale/|\.mo$|/doc/|/licenses/' | head -n 60 || :
 echo "::endgroup::"
+
+### 14. Reimei Files ##########################################################
+# Reimei's own file manager (system_files/usr/bin/reimei-files, with its page in
+# /usr/share/reimei/files). It uses the same window parts as the Task Manager
+# (section 8 installs them) and standard Linux tools for drives. Here it
+# becomes what opens folders, which is also what the taskbar's file-manager
+# pin starts. "Show in folder" in other apps reaches it through
+# /usr/share/dbus-1/services/org.freedesktop.FileManager1.service.
+# KDE's Dolphin stays installed and in the app menu as the fallback.
+
+dnf5 install -y udisks2 util-linux
+chmod 0644 /usr/share/applications/reimei-files.desktop /usr/share/reimei/files/index.html \
+    /usr/share/dbus-1/services/org.freedesktop.FileManager1.service
+kwriteconfig6 --file /etc/xdg/mimeapps.list --group "Default Applications" --key inode/directory reimei-files.desktop
+# stop the build if the program has a mistake in it
+python3 -c 'import ast; ast.parse(open("/usr/bin/reimei-files").read())'
+reimei-files --help >/dev/null
+gtk-update-icon-cache -f /usr/share/icons/hicolor || :
