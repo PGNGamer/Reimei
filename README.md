@@ -35,7 +35,8 @@ Reimei is made by **Kuraboshi**. Reimei (黎明) is Japanese for daybreak, the d
 | itch | itch.io games |
 | Prism Launcher | Minecraft Java Edition, including modpacks |
 | ProtonPlus and Protontricks | Managing Proton versions and fixing individual games |
-| Windows programs (`.exe`, `.msi`) | Double-click to run or install; installed programs appear in the app menu. See below. |
+| Files from Windows | Programs, installers, scripts, shortcuts, disc images and Office documents open with a double-click; installed programs appear in the app menu. See below. |
+| LibreOffice | Opens and saves Word, Excel and PowerPoint files. Part of the system, so it works before anything has been downloaded |
 | Reimei Setup | An animated welcome and setup window the first time each user signs in. See below. |
 | Reimei desktop and boot logo | Reimei wallpaper, colours and logo, and the Reimei logo while the PC starts. See below. |
 | Firefox | Mozilla's own build, part of the system, so it is there from the first start and updates with the OS |
@@ -44,6 +45,27 @@ Reimei is made by **Kuraboshi**. Reimei (黎明) is Japanese for daybreak, the d
 
 The launchers and apps in the table are downloaded from Flathub the first time the PC is online, a few gigabytes in the background. Until that finishes they are missing from the menu. The list is one file: `system_files/usr/share/reimei/flatpaks.list`.
 
+## Files from Windows
+
+What someone brings from a Windows PC opens with a double-click, with nothing to set up first:
+
+| File | What happens |
+|---|---|
+| `.exe`, `.msi`, `.msp` | The program runs, or the installer starts |
+| `.bat`, `.cmd`, `.vbs`, `.wsf`, `.hta` | The script runs, in a text window where Windows shows one |
+| `.lnk`, `.url` | Opens what the shortcut points to, also from a Windows drive or a USB stick |
+| `.reg` | Asks first, then adds the settings for Windows programs |
+| `.iso`, `.img` | The disc opens as a drive, in Files |
+| Word, Excel, PowerPoint, `.rtf`, `.csv`, Visio, Publisher | LibreOffice, with fonts as wide as Microsoft's so that pages stay the same length |
+| `.zip`, `.7z`, `.rar`, `.cab` | Ark, the archive app |
+| `.chm`, `.hlp` | Windows' own help viewer |
+| `.txt`, `.ini`, `.log`, `.ps1` | The text editor, as on Windows |
+| Windows fonts | The font viewer, which can install them |
+
+**Windows drives** (NTFS, exFAT, FAT) open in Files and can be written to. If Windows on that drive only sleeps, which is what its normal "fast startup" shutdown does, the drive opens read-only so that nothing on it is damaged; restarting Windows instead of shutting it down clears that. A drive locked with **BitLocker** asks for its password or recovery key.
+
+A file that cannot work here says why: a damaged download, a Microsoft Store app (`.msix`, `.appx`), a program for MS-DOS or for ARM PCs. Access databases (`.mdb`, `.accdb`), Outlook messages (`.msg`) and OneNote files have no app built in.
+
 ## Windows programs
 
 Windows programs that are not games work the same way games do: through GE-Proton.
@@ -51,7 +73,7 @@ Windows programs that are not games work the same way games do: through GE-Proto
 - **Double-click a `.exe` or `.msi`** in the file manager and it runs. The app menu also has **Install Windows Program**, which opens a file picker.
 - **Installed programs show up in the app menu.** When an installer finishes, the shortcuts it created are turned into normal menu entries, with the program's own icon. Uninstalling removes them again.
 - **Windows Program Settings** opens the Windows settings panel (Windows version, libraries, drives). **Remove Windows Programs** opens the uninstall list.
-- The first time, it downloads the Visual C++ runtime and the standard Windows fonts, which most programs expect. That takes a few minutes and needs internet.
+- Steam's runtime, the Visual C++ runtime and the standard Windows fonts, which most programs expect, are downloaded once. That happens in the background after the first sign-in with internet; a program opened before it is done waits for it. It does not happen on a metered connection or with less than 8 GB free, and then the first program does it.
 - Everything installed this way lives in one folder, `~/Games/reimei-windows`. Deleting that folder removes all of it and starts fresh.
 
 What to expect: many ordinary Windows programs and older software run. Some do not, and no Linux system can change that: current Adobe apps, Microsoft 365 desktop apps, Microsoft Store apps, and anything that installs its own Windows driver (some VPNs, anti-virus, hardware tools). Check a program at [appdb.winehq.org](https://appdb.winehq.org) first.
@@ -65,7 +87,7 @@ Reimei has its own file manager, **Files**. It is what opens when you click a fo
 - **Places and drives** are down the left: your folders, the Trash, and every drive with how full it is. A USB stick shows up when you plug it in; the button beside it ejects it so it is safe to unplug.
 - **Copy, move, rename and delete** work with the mouse (right-click, or drag onto a folder) and with the usual keys: Ctrl+C, Ctrl+X, Ctrl+V, F2, Delete. Delete moves things to the Trash; Shift+Delete removes them for good after asking.
 - **Search** filters the folder as you type. Press Enter to search the folders inside it too.
-- **Double-click opens** a file with its app. A `.exe` or `.msi` starts the Windows support described above. Zip and tar archives have **Unpack here** in the right-click menu.
+- **Double-click opens** a file with its app. Files from Windows open as described above. Zip and tar archives have **Unpack here** in the right-click menu.
 - "Show in folder" in Firefox, Steam and other apps opens Files.
 
 | What | File |
@@ -103,7 +125,7 @@ Reimei starts the way Windows does. The installer only asks which drive to use. 
 
 ## Reimei Setup
 
-The first time a user signs in, a full-window setup page opens. It has five animated steps: welcome, a choice of six wallpapers and five accent colours, extra apps (Discord, OBS Studio, Spotify, VLC, RetroArch, Google Chrome, LibreOffice, GIMP), a short "how it works here", and a finish screen that shows the extras installing. Choices apply straight away. It can be reopened from the app menu as **Reimei Setup**, and closing it counts as done.
+The first time a user signs in, a full-window setup page opens. It has five animated steps: welcome, a choice of six wallpapers and five accent colours, extra apps (Discord, OBS Studio, Spotify, VLC, RetroArch, Google Chrome, GIMP), a short "how it works here", and a finish screen that shows the extras installing. Choices apply straight away. It can be reopened from the app menu as **Reimei Setup**, and closing it counts as done.
 
 | Part | File |
 |---|---|

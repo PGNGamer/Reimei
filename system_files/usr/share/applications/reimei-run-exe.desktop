@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Run Windows Program
-Comment=Run a Windows program or installer
+Comment=Open a Windows program, installer, script or shortcut
 Exec=reimei-run-exe %f
 Icon=application-x-ms-dos-executable
 Terminal=false
 NoDisplay=true
-MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-msi;
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-ms-ne-executable;application/x-dosexec;application/x-msi;application/x-ms-patch;application/x-bat;application/x-ms-shortcut;application/x-win-lnk;application/x-mswinurl;text/x-ms-regedit;text/vbscript;text/vbscript.encode;application/x-windows-script;application/hta;application/vnd.ms-htmlhelp;application/winhlp;application/appx;application/appxbundle;application/msix;application/msixbundle;application/appinstaller;application/x-ms-update;

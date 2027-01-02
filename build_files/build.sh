@@ -94,45 +94,13 @@ tar -xf "/tmp/${GE_FILE}" --no-same-owner -C /usr/share/steam/compatibilitytools
 test -x "/usr/share/steam/compatibilitytools.d/${GE_DIR}/proton"
 rm -f "/tmp/${GE_FILE}" "/tmp/${GE_SUM:-none}"
 
-### 3. Windows programs (.exe and .msi) #######################################
-# The tools themselves are in system_files (reimei-run-exe and
-# reimei-windows-shortcuts). Here: the icon extractor they use, and making
-# them the default when a .exe or .msi is double-clicked.
+### 3. Files from Windows ####################################################
+# Programs, installers, scripts, shortcuts, disc images and Office documents
+# open with a double-click. The tools are in system_files (reimei-run-exe,
+# reimei-windows-shortcuts, reimei-open-disc); windows-files.sh adds LibreOffice,
+# sets which app opens what, and stops the build if one of them would not open.
 
-# wrestool and icotool, used to give installed Windows programs their own icons
-dnf5 install -y icoutils
-
-MIME_FILE=/etc/xdg/mimeapps.list
-if ! grep -qs '^\[Default Applications\]' "${MIME_FILE}"; then
-    mkdir -p "$(dirname "${MIME_FILE}")"
-    printf '[Default Applications]\n' >>"${MIME_FILE}"
-fi
-for mime in \
-    application/x-ms-dos-executable \
-    application/x-msdownload \
-    application/vnd.microsoft.portable-executable \
-    application/x-msi; do
-    if ! grep -q "^${mime}=" "${MIME_FILE}"; then
-        sed -i "/^\[Default Applications\]/a ${mime}=reimei-run-exe.desktop" "${MIME_FILE}"
-    fi
-done
-
-# Stop the build if a double-click would not work: the tool that runs Windows
-# programs (umu-launcher, installed by base.sh) must be there, and the desktop must answer
-# "Run Windows Program" for each kind of .exe and for .msi. x-dosexec is an
-# old MS-DOS .exe; it has no line above and is found through its parent type.
-command -v umu-run
-for mime in \
-    application/x-ms-dos-executable \
-    application/x-msdownload \
-    application/vnd.microsoft.portable-executable \
-    application/x-dosexec \
-    application/x-msi; do
-    # Read the whole answer first: a pipe into "grep -q" can end the build by
-    # closing early (exit 141).
-    answer="$(LC_ALL=C gio mime "${mime}")"
-    [[ "${answer%%$'\n'*}" == *reimei-run-exe.desktop ]]
-done
+bash /ctx/windows-files.sh
 
 ### 4. Name ###################################################################
 # The system says it is Reimei, made by the company in OS_VENDOR, and that it

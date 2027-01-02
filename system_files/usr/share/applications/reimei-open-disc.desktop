@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Open as a Drive
+Comment=Open a disc image (.iso) as if the disc were in the PC
+Exec=reimei-open-disc %f
+Icon=media-optical
+Terminal=false
+NoDisplay=true
+MimeType=application/vnd.efi.iso;application/x-cd-image;application/x-iso9660-image;application/vnd.efi.img;application/x-raw-disk-image;

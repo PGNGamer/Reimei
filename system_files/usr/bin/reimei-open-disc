@@ -1,0 +1,61 @@
+#!/usr/bin/bash
+# Opens a disc image (.iso or .img) the way Windows does: the disc appears as a
+# drive and its folder opens. Nothing in the image can be changed.
+#
+#   reimei-open-disc FILE
+#
+# The drive goes away when it is ejected in Files, or at the next restart.
+
+set -u
+
+file="$(realpath -- "${1:?Usage: reimei-open-disc FILE}")" || exit 2
+
+# An image without a file system this PC can read is shown as an archive
+as_archive() {
+    echo "reimei-open-disc: $1" >&2
+    command -v ark >/dev/null 2>&1 && exec ark "${file}"
+    exit 1
+}
+
+[[ -f "${file}" ]] || { echo "File not found: ${file}" >&2; exit 2; }
+
+# Opened before: show the same drive again
+device="$(losetup --noheadings --output NAME --associated "${file}" 2>/dev/null | head -n 1 | tr -d '[:space:]')"
+if [[ -z "${device}" ]]; then
+    answer="$(udisksctl loop-setup --read-only --file "${file}" 2>&1)" || as_archive "${answer}"
+    device="$(grep -oE '/dev/loop[0-9]+' <<<"${answer}" | tail -n 1)"
+    [[ -n "${device}" ]] || as_archive "${answer}"
+fi
+
+# The system needs a moment to see what is on it
+parts=""
+for _ in $(seq 1 20); do
+    parts="$(lsblk --noheadings --raw --paths --output NAME,FSTYPE "${device}" 2>/dev/null | awk 'NF == 2 { print $1 }')"
+    [[ -n "${parts}" ]] && break
+    sleep 0.25
+done
+
+opened=0
+while IFS= read -r part; do
+    [[ -n "${part}" ]] || continue
+    folder="$(findmnt --noheadings --first-only --output TARGET --source "${part}" 2>/dev/null)"
+    if [[ -z "${folder}" ]]; then
+        # (the whole disc also counts as a part when it has parts of its own)
+        udisksctl mount --block-device "${part}" >/dev/null 2>&1 || continue
+        folder="$(findmnt --noheadings --first-only --output TARGET --source "${part}" 2>/dev/null)"
+    fi
+    [[ -n "${folder}" ]] || continue
+    opened=1
+    xdg-open "${folder}"
+    # A disc that starts as a whole has the same files as its first part
+    [[ "${part}" == "${device}" ]] && break
+done <<<"${parts}"
+
+if ((!opened)); then
+    udisksctl loop-delete --block-device "${device}" >/dev/null 2>&1 || :
+    as_archive "nothing on ${file} could be opened as a drive"
+fi
+
+# Ejecting the drive also lets go of the image file
+busctl call org.freedesktop.UDisks2 "/org/freedesktop/UDisks2/block_devices/${device##*/}" \
+    org.freedesktop.UDisks2.Loop SetAutoclear 'ba{sv}' true 0 >/dev/null 2>&1 || :

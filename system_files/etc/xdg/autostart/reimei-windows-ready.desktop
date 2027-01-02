@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Windows program support
+Comment=Gets Windows program support ready in the background, once, so that the first program opens quickly
+Exec=reimei-run-exe --prepare
+Icon=application-x-ms-dos-executable
+Terminal=false
+NoDisplay=true
+X-KDE-autostart-phase=2

@@ -10,6 +10,9 @@
 #   image-checks.sh windows USER EXE    USER starts the Windows program EXE the way a
 #                                       double-click does; it has to run and do its work
 #                                       (exit 3: Steam's servers could not be reached)
+#   image-checks.sh windows-files USER FOLDER
+#                                       USER opens each kind of file that comes from a
+#                                       Windows PC (made by tests/windows-files.py)
 #
 # Prints one line per check and exits 1 if any line says FAIL.
 
@@ -228,7 +231,7 @@ windows_checks() {
     took=$(( $(date +%s) - started ))
     out="$(cat "${folder}/reimei-windows-test.txt" 2>/dev/null | tr -d '\r')"$'\n'"${out}"
     if [[ "${out}" == "written by a Windows program"* ]]; then
-        ok "a Windows .exe started and did its work: ${out%%$'\n'*} (first start took ${took} s, with the one-time download of Steam's runtime)"
+        ok "a Windows .exe started and did its work: ${out%%$'\n'*} (first start took ${took} s, with the one-time setup)"
     else
         tail -n 60 <<<"${out}" | cut -c1-220 | sed 's/^/          /'
         # umu-launcher fetches Steam's runtime from here before anything runs
@@ -242,6 +245,167 @@ windows_checks() {
     note "umu-launcher $(cat /usr/share/reimei/umu-launcher-version 2>/dev/null), $(ls /usr/share/steam/compatibilitytools.d 2>/dev/null | paste -sd ' ')"
 }
 
+# Files from a Windows PC. Everything runs inside the signed-in desktop, and the
+# files are opened as the file manager opens them (gio open), not by naming the
+# program that should do it.
+windows_files_checks() {
+    local user="$1" from="$2" home folder prefix line name app answer device part where
+    home="$(getent passwd "${user}" | cut -d: -f6)"
+    folder="${home}/Downloads/From Windows (1)"
+    prefix="${home}/Games/reimei-windows"
+    as_user() {
+        systemd-run --user --machine="${user}@.host" --quiet --collect --wait --pipe \
+            --property=KillMode=process --working-directory="${folder}" \
+            --setenv=REIMEI_ASSUME_YES=1 --setenv=REIMEI_SKIP_RUNTIMES=1 -- "$@" </dev/null 2>&1
+    }
+    # Starts something that stays open: what it prints goes to a file, because
+    # waiting for the end of its output would be waiting for it to close
+    as_user_start() {
+        as_user bash -c '"$@" >/tmp/windows-files.log 2>&1' start "$@"
+    }
+    # comes_true SECONDS command...   waits until the command succeeds
+    comes_true() {
+        local limit=$((SECONDS + $1))
+        shift
+        until "$@" >/dev/null 2>&1; do
+            ((SECONDS < limit)) || return 1
+            sleep 2
+        done
+    }
+    # double_click FILE RESULT "text in it" "what it means"
+    double_click() {
+        as_user_start gio open "${folder}/$1"
+        if comes_true 120 grep -aqs -e "$3" -- "$2"; then
+            ok "$4"
+        else
+            bad "$4: nothing came of it within 2 minutes"
+            tail -n 15 /tmp/windows-files.log | cut -c1-200 | sed 's/^/          /'
+            journalctl -b --no-pager "_UID=$(id -u "${user}")" --since "-3 min" | tail -n 25 | cut -c1-200 | sed 's/^/          /'
+        fi
+    }
+
+    install -d -o "${user}" -g "${user}" "${home}/Downloads" "${folder}"
+    cp -r "${from}/." "${folder}/"
+    chown -R "${user}:" "${folder}"
+    restorecon -R "${home}/Downloads" >/dev/null 2>&1 || :
+
+    echo "Which app opens what"
+    while IFS='|' read -r name app; do
+        line="$(as_user gio info -a standard::content-type "${folder}/${name}" | sed -n 's/.*content-type: //p')"
+        answer="$(as_user gio mime "${line:-unknown}" | head -n 1)"
+        if [[ "${answer}" == *"${app}"* ]]; then ok "${name} (${line}): ${app}"; else bad "${name} (${line}) should open with ${app}: ${answer}"; fi
+    done <<'LIST'
+set up (1).bat|reimei-run-exe
+this & that.CMD|reimei-run-exe
+script.vbs|reimei-run-exe
+setting.reg|reimei-run-exe
+web page.url|reimei-run-exe
+program.msi|reimei-run-exe
+game.iso|reimei-open-disc
+notes.txt|kwrite
+letter.docx|writer
+letter.rtf|writer
+budget.xlsx|calc
+talk.pptx|impress
+LIST
+    for name in application/pdf image/jpeg image/png; do
+        answer="$(as_user gio mime "${name}" | head -n 1)"
+        if [[ "${answer}" =~ (okular|gwenview|firefox) ]]; then ok "${name}: ${BASH_REMATCH[1]}"; else bad "${name} opens with: ${answer}"; fi
+    done
+
+    echo "Scripts, installers and settings"
+    double_click "set up (1).bat" "${folder}/from-bat.txt" "written by a batch file" "a batch file ran"
+    double_click "this & that.CMD" "${folder}/from-cmd.txt" "written by a command file" "a command file ran"
+    double_click "script.vbs" "${folder}/from-vbs.txt" "written by a VBScript" "a VBScript ran"
+    double_click "setting.reg" "${prefix}/user.reg" 'ReimeiTest' "a registry file was added"
+    double_click "program.msi" "${prefix}/drive_c/Program Files/Reimei Test/tested.exe" "MZ" "a .msi installed its program"
+    if comes_true 60 bash -c "grep -l 'Name=Reimei Test Program' '${home}'/.local/share/applications/reimei-win-*.desktop"; then
+        ok "the installed program is in the app menu"
+        line="$(grep -l 'Name=Reimei Test Program' "${home}"/.local/share/applications/reimei-win-*.desktop | head -n 1)"
+        as_user_start gio launch "${line}"
+        if comes_true 120 test -s "${prefix}/drive_c/Program Files/Reimei Test/reimei-windows-test.txt"; then
+            ok "it starts from the app menu"
+        else
+            bad "it did not start from the app menu"
+        fi
+    else
+        bad "the installed program is not in the app menu"
+    fi
+    # (its message waits for a click; this closes it)
+    (for _ in $(seq 1 20); do sleep 2; pkill -u "${user}" -x kdialog && break; done) &
+    answer="$(as_user timeout 60 reimei-run-exe "${folder}/broken download.exe")"
+    wait
+    if [[ "${answer}" == *"not a Windows program"* ]]; then ok "a damaged download says what is wrong"; else bad "a damaged download: ${answer}"; fi
+
+    echo "Discs and drives"
+    as_user_start gio open "${folder}/game.iso"
+    if comes_true 60 test -s "/run/media/${user}/GAME_DISC/setup.exe"; then
+        ok "a disc image opened as a drive"
+        device="$(findmnt --noheadings --output SOURCE "/run/media/${user}/GAME_DISC")"
+        as_user udisksctl unmount -b "${device}" >/dev/null
+        if comes_true 20 bash -c "! losetup --noheadings --output BACK-FILE '${device}' | grep -q game.iso"; then
+            ok "ejecting it lets go of the file"
+        else
+            bad "the image file is still in use after ejecting"
+        fi
+    else
+        bad "the disc image did not open as a drive"
+        as_user udisksctl loop-setup -r -f "${folder}/game.iso" | sed 's/^/          /'
+    fi
+    # A Windows drive, and the same one after a Windows shutdown with "fast startup"
+    as_user bash -c "truncate -s 64M drive.img && PATH=\$PATH:/usr/sbin mkntfs --force --quick --quiet --label WINDRIVE drive.img" | tail -n 3
+    device="$(as_user udisksctl loop-setup -f "${folder}/drive.img" | grep -oE '/dev/loop[0-9]+')"
+    sleep 2
+    part="$(as_user udisksctl mount -b "${device:-/dev/none}")"
+    where="/run/media/${user}/WINDRIVE"
+    if as_user bash -c "echo kept > '${where}/file.txt' && (printf hibr; head -c 20000 /dev/zero) > '${where}/hiberfil.sys'" >/dev/null && [[ -s "${where}/file.txt" ]]; then
+        ok "a Windows drive (NTFS) opens and can be written to ($(findmnt --noheadings --output FSTYPE "${where}"))"
+        as_user udisksctl unmount -b "${device}" >/dev/null
+        part="$(as_user udisksctl mount -b "${device}")"
+        line="$(findmnt --noheadings --output OPTIONS "${where}")"
+        if [[ "$(cat "${where}/file.txt" 2>/dev/null)" == kept && "${line}" == ro,* ]]; then
+            ok "the drive of a Windows that only sleeps opens read-only"
+        else
+            bad "the drive of a sleeping Windows: ${part} (${line:-not open})"
+        fi
+        as_user udisksctl unmount -b "${device}" >/dev/null
+    else
+        bad "the Windows drive: ${part}"
+    fi
+    losetup --detach "${device:-none}" 2>/dev/null || :
+
+    echo "Documents"
+    convert() { as_user bash -c "rm -rf out; timeout 100 soffice --headless --convert-to '$2' --outdir out '$1' >/dev/null 2>&1; cat out/*.${2%%:*}"; }
+    line="$(convert letter.docx txt:Text | head -n 1)"
+    if [[ "${line}" == *"Written in Word"* ]]; then ok "a Word document is read"; else bad "a Word document: ${line}"; fi
+    line="$(convert budget.xlsx csv | head -n 1)"
+    is "an Excel sheet is read and worked out" "${line}" "Written in Excel,40,42"
+    line="$(convert talk.pptx pdf | head -c 4)"
+    is "a PowerPoint file is read" "${line}" "%PDF"
+    for name in letter.docx:doc budget.xlsx:xls talk.pptx:ppt; do
+        line="$(convert "${name%%:*}" "${name##*:}" | head -c 4 | od -An -tx1 | tr -d ' \n')"
+        is "the older .${name##*:} format can be written" "${line}" "d0cf11e0"
+    done
+    for name in "Calibri=Carlito" "Cambria=Caladea" "Arial=Liberation Sans"; do
+        is "font for ${name%%=*}" "$(as_user fc-match -f '%{family[0]}' "${name%%=*}")" "${name#*=}"
+    done
+    as_user bash -c "7z a -bso0 files.7z notes.txt letter.docx && mkdir -p unpacked && QT_QPA_PLATFORM=offscreen timeout 60 ark --batch --destination unpacked files.7z" | tail -n 3
+    if [[ -n "$(find "${folder}/unpacked" -name letter.docx 2>/dev/null)" ]]; then ok "a .7z archive unpacks"; else bad "a .7z archive did not unpack"; fi
+
+    # Started at sign-in; needs downloads from Microsoft and SourceForge, so only a note
+    if [[ -e "${prefix}/.reimei-ready" ]]; then
+        ok "the Visual C++ runtime and Windows fonts were set up in the background"
+    else
+        note "the background setup of the Visual C++ runtime and fonts is not finished"
+    fi
+    journalctl -b --no-pager "_UID=$(id -u "${user}")" | grep -i -E 'winetricks|Visual C\+\+' | tail -n 5 | cut -c1-200 | sed 's/^/          /'
+
+    # Left open for the picture of the screen
+    as_user_start gio open "${folder}/letter.docx"
+    if comes_true 60 pgrep -u "${user}" -f soffice.bin; then ok "a Word document opens in a window"; else bad "no window opened for a Word document"; fi
+    sleep 15
+}
+
 mode="${1:-system}"
 shift || :
 case "${mode}" in
@@ -249,6 +413,7 @@ case "${mode}" in
     desktop) desktop_checks "$@" ;;
     moved) moved_checks "$@" ;;
     windows) windows_checks "$@" ;;
+    windows-files) windows_files_checks "$@" ;;
     updater) updater_checks ;;
     *) echo "unknown mode ${mode}" >&2; exit 2 ;;
 esac

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Kinds of Windows files that the shared list of file types does not know -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-bat">
+    <comment>Windows batch file</comment>
+    <glob pattern="*.bat"/>
+    <glob pattern="*.cmd"/>
+  </mime-type>
+  <mime-type type="application/x-ms-patch">
+    <comment>Windows Installer patch</comment>
+    <glob pattern="*.msp"/>
+  </mime-type>
+  <mime-type type="application/x-ms-update">
+    <comment>Windows update package</comment>
+    <glob pattern="*.msu"/>
+  </mime-type>
+  <mime-type type="application/x-windows-script">
+    <comment>Windows script</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.wsf"/>
+  </mime-type>
+  <mime-type type="application/hta">
+    <comment>Windows HTML application</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.hta"/>
+  </mime-type>
+</mime-info>

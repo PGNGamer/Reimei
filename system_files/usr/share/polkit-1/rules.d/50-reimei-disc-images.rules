@@ -1,0 +1,8 @@
+// Opening a disc image (.iso) as a drive, without the administrator's password:
+// for whoever is signed in and sitting at the PC, who may also open a USB stick.
+polkit.addRule(function (action, subject) {
+    if (action.id === "org.freedesktop.udisks2.loop-setup" &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});
