@@ -102,8 +102,11 @@ grep -nE '^%define buildid ' "${SPEC}"
 # Unpack Fedora's source once, unchanged, and try Reimei's patches for this
 # kernel series on it. The first one that fits exactly is used.
 
+# Debug information stays on, as in Fedora's own build: without it Fedora's
+# build switches off BTF, and with BTF goes sched_ext. The debug packages it
+# produces are not used.
 RPMBUILD=(rpmbuild --define "_topdir ${TOP}" --target x86_64
-    --with baseonly --without debug --without debuginfo --without doc
+    --with baseonly --without debug --without doc
     --without perf --without tools --without bpftool --without selftests
     --without cross_headers --without ipaclones --without kabichk)
 
