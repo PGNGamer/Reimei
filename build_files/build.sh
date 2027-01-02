@@ -114,7 +114,10 @@ for mime in \
     application/vnd.microsoft.portable-executable \
     application/x-dosexec \
     application/x-msi; do
-    LC_ALL=C gio mime "${mime}" | head -n 1 | tee /dev/stderr | grep -q 'nokaze-run-exe\.desktop'
+    # Read the whole answer first: a pipe into "grep -q" can end the build by
+    # closing early (exit 141).
+    answer="$(LC_ALL=C gio mime "${mime}")"
+    [[ "${answer%%$'\n'*}" == *nokaze-run-exe.desktop ]]
 done
 
 ### 4. Name ###################################################################
