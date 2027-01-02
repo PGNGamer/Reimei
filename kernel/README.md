@@ -17,7 +17,8 @@ Both pictures are from the emulator, at 1920x1080.
 - **Home**, a home screen that lists the games on the disk and shows what is in the PC.
 - **Daybreak**, a small first-person game drawn by the CPU across all game cores.
 - USB keyboards and mice plugged straight into the PC (xHCI controllers), including plugging and unplugging while it runs, and PS/2 keyboards and mice.
-- Picture through the screen the firmware set up, so it needs no graphics driver. Screens wider than 1280 pixels are drawn at half size and scaled up.
+- Picture through the screen the firmware set up, so it needs no graphics driver. On screens wider than 1280 pixels, games are drawn at a half or a third of the size and scaled up; the home screen uses every pixel.
+- **Reimei Sans**, the system font: an original typeface in two weights, in the plain, rounded style of modern phone and desktop interfaces. Programs draw it with smooth edges at any size (`sdk/src/font.rs`).
 
 ## What makes it a gaming kernel
 
@@ -53,7 +54,7 @@ The **Build and boot-test the kernel** workflow does the same on every change un
 
 Tested in QEMU (software emulation, no hardware acceleration), by `tools/test.py`:
 
-- the self-test program (`apps/selftest`): 17 checks covering system calls, memory, threads and locks, wake-ups between cores, sleep timing, threads sharing a core keeping their floating-point and 256-bit registers, frames, and a key press. Passes on 1, 2 and 4 cores, on an emulated Ivy Bridge processor (the test PC's generation: AVX, no AVX2), on the oldest 64-bit processor QEMU models, and on its newest; and with 2 GB and 10 GB of memory.
+- the self-test program (`apps/selftest`): 20 checks covering system calls, memory, threads and locks, wake-ups between cores, sleep timing, threads sharing a core keeping their floating-point and 256-bit registers, frames, and a key press. Passes on 1, 2 and 4 cores, on an emulated Ivy Bridge processor (the test PC's generation: AVX, no AVX2), on the oldest 64-bit processor QEMU models, and on its newest; and with 2 GB and 10 GB of memory.
 - a program that writes to kernel memory is stopped, and the home screen starts after it;
 - the home screen, starting Daybreak, playing, and F12 back to the home screen, at 1280x800 and 1920x1080;
 - all of that with only a USB keyboard and no PS/2 controller in the machine, on a USB controller with an interrupt and on one without, and with the keyboard pulled out and another plugged in.
@@ -76,6 +77,8 @@ Not tested or not there:
 
 ## Files made by tools
 
-`sdk/assets/font.bin` is an 8x16 rendering of DejaVu Sans Mono Bold and `sdk/assets/logo.bin` is the Reimei mark from `branding/mark.png`; `tools/make-assets.py` makes both.
+`sdk/assets/sans-*.bin` is the system font, and `branding/fonts/` holds the same letters as ordinary TrueType files. `tools/make-font.py` draws both from code; no other font's outlines are used. It covers English letters, digits and punctuation (108 characters), not accented letters or Japanese yet.
+
+`sdk/assets/font.bin`, used only by the kernel's error screen, is an 8x16 rendering of DejaVu Sans Mono Bold, and `sdk/assets/logo.bin` is the Reimei mark from `branding/mark.png`; `tools/make-assets.py` makes both.
 
 Programs are built with Rust's ordinary x86-64 ELF settings (the `x86_64-unknown-linux-gnu` target) because that gives them hardware floating point on stable Rust. Nothing from Linux is linked in; the program file format is plain static ELF.

@@ -210,6 +210,29 @@ fn main() {
     check("present never blocks", true);
     check("bad buffer refused", unsafe { syscall(sys::PRESENT, 7, 0, 0) } == abi::ERR_INVALID);
 
+    // The screen's own size, and text that runs off every edge of it.
+    let limit = time::now() + time::from_us(5_000_000);
+    while s.buf_state.iter().any(|b| b.load(SeqCst) != abi::BUF_FREE) && time::now() < limit {
+        time::sleep_us(1000);
+    }
+    let game = gfx::frame();
+    let (gw, gh) = (game.w, game.h);
+    let full = gfx::full_resolution(true);
+    let mut f = gfx::frame();
+    check("full resolution", full && (f.w, f.h) == (s.screen_width as usize, s.screen_height as usize));
+    f.clear(0);
+    let (w, h) = (f.w as i32, f.h as i32);
+    for (x, y) in [(-60, -30), (w - 90, -30), (-60, h - 60), (w - 90, h - 60), (w * 2, h * 2), (-w, -h)] {
+        f.label(x, y, 100.0, gfx::Weight::Semibold, 0xFFFFFF, "Rg@\u{20ac}");
+    }
+    check("text is drawn smoothly and stays inside the frame", f.px.iter().any(|&p| p == 0xFFFFFF) && f.px.iter().any(|&p| p != 0 && p != 0xFFFFFF));
+    let before = s.shown.load(SeqCst);
+    f.present();
+    gfx::wait_shown(before, time::now() + time::from_us(2_000_000));
+    let back = gfx::full_resolution(false);
+    let f = gfx::frame();
+    check("back to the game size", back && (f.w, f.h) == (gw, gh));
+
     // Input: the test harness presses Enter when it sees this line.
     let mut ev = input::Events::new();
     log!("SELFTEST press-key");

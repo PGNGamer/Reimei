@@ -1,11 +1,12 @@
 //! Frames and simple drawing. Pixels are 0x00RRGGBB.
 use crate::abi::{sys, BUFFERS, BUF_FREE, DISPLAY_VA};
+use crate::font;
+pub use crate::font::Weight;
 use crate::{shared, sync, syscall};
 use core::sync::atomic::Ordering::SeqCst;
 
-static FONT: &[u8] = include_bytes!("../assets/font.bin");
-pub const CHAR_W: usize = 8;
-pub const CHAR_H: usize = 16;
+/// The size letters are drawn at for `Frame::text` with size 1.
+const TEXT_PX: f32 = 14.0;
 
 /// One of the three display buffers, yours to draw in until you present it.
 pub struct Frame {
@@ -21,7 +22,9 @@ pub fn frame() -> Frame {
     loop {
         let shown = s.shown.load(SeqCst);
         if let Some(index) = (0..BUFFERS).find(|&i| s.buf_state[i].load(SeqCst) == BUF_FREE) {
-            let (w, h) = (s.width as usize, s.height as usize);
+            // The kernel changes these when the program asks for another size.
+            let size = |p: &u32| unsafe { core::ptr::read_volatile(p) } as usize;
+            let (w, h) = (size(&s.width), size(&s.height));
             let at = DISPLAY_VA + index as u64 * s.buffer_stride;
             return Frame { index, w, h, px: unsafe { core::slice::from_raw_parts_mut(at as *mut u32, w * h) } };
         }
@@ -55,52 +58,76 @@ impl Frame {
             }
         }
     }
-    /// Draw text with its top-left corner at (x, y); each font pixel is
-    /// `size` screen pixels wide.
+    /// Draw text for a game's own screens: `size` 1 is 16 pixels from line to
+    /// line, 2 is 32, and so on. (x, y) is the top left corner.
     pub fn text(&mut self, x: i32, y: i32, size: usize, color: u32, s: &str) {
-        let mut cx = x;
-        for ch in s.bytes() {
-            let g = (ch.clamp(32, 126) - 32) as usize * CHAR_H;
-            for row in 0..CHAR_H {
-                let bits = FONT[g + row];
-                for col in 0..CHAR_W {
-                    if bits & 0x80 >> col != 0 {
-                        self.rect(cx + (col * size) as i32, y + (row * size) as i32, size as i32, size as i32, color);
-                    }
-                }
-            }
-            cx += (CHAR_W * size) as i32;
-        }
+        self.label(x, y, size as f32 * TEXT_PX, Weight::Semibold, color, s);
     }
     pub fn text_centered(&mut self, y: i32, size: usize, color: u32, s: &str) {
-        self.text((self.w as i32 - (s.len() * CHAR_W * size) as i32) / 2, y, size, color, s);
+        self.text((self.w as i32 - text_width(size, s)) / 2, y, size, color, s);
+    }
+    /// Draw text at any size, `px` being the letter size in pixels. (x, y) is
+    /// the top left corner. Returns the width.
+    pub fn label(&mut self, x: i32, y: i32, px: f32, weight: Weight, color: u32, s: &str) -> i32 {
+        font::draw(self, x as f32, y + (px * 0.9 + 0.5) as i32, px, weight, color, s)
+    }
+    pub fn label_centered(&mut self, y: i32, px: f32, weight: Weight, color: u32, s: &str) {
+        self.label((self.w as i32 - label_width(px, weight, s)) / 2, y, px, weight, color, s);
+    }
+    /// Mix a colour into one pixel; `a` is how much of it, 0 to 255.
+    #[inline]
+    pub fn blend(&mut self, x: usize, y: usize, color: u32, a: u32) {
+        let d = &mut self.px[y * self.w + x];
+        let mix = |at: u32| ((color >> at & 255) * a + (*d >> at & 255) * (255 - a) + 127) / 255 << at;
+        *d = mix(16) | mix(8) | mix(0);
     }
     /// Draw a picture stored as width, height, then (coverage, r, g, b) per
-    /// pixel, shrunk by a whole-number factor.
-    pub fn picture(&mut self, x: i32, y: i32, data: &[u8], shrink: usize) {
-        let w = u32::from_le_bytes(data[0..4].try_into().unwrap()) as usize;
-        let h = u32::from_le_bytes(data[4..8].try_into().unwrap()) as usize;
-        for py in 0..h / shrink {
+    /// pixel, resized to `tw` pixels wide.
+    pub fn picture(&mut self, x: i32, y: i32, data: &[u8], tw: usize) {
+        const N: usize = 3; // samples across and down in each pixel
+        let (w, h) = picture_size(data);
+        let th = h * tw / w;
+        for py in 0..th {
             let ty = y + py as i32;
             if ty < 0 || ty as usize >= self.h {
                 continue;
             }
-            for px in 0..w / shrink {
+            for px in 0..tw {
                 let tx = x + px as i32;
                 if tx < 0 || tx as usize >= self.w {
                     continue;
                 }
-                let p = &data[8 + (py * shrink * w + px * shrink) * 4..][..4];
-                let a = p[0] as u32;
-                if a == 0 {
-                    continue;
+                let mut sum = [0u32; 4];
+                for i in 0..N * N {
+                    let sx = (px * 2 * N + 2 * (i % N) + 1) * w / (tw * 2 * N);
+                    let sy = ((py * 2 * N + 2 * (i / N) + 1) * h / (th * 2 * N)).min(h - 1);
+                    let p = &data[8 + (sy * w + sx) * 4..][..4];
+                    sum[0] += p[0] as u32;
+                    for c in 1..4 {
+                        sum[c] += p[c] as u32 * p[0] as u32;
+                    }
                 }
-                let d = &mut self.px[ty as usize * self.w + tx as usize];
-                let mix = |s: u8, d: u32| (s as u32 * a + d * (255 - a)) / 255;
-                *d = mix(p[1], *d >> 16 & 255) << 16 | mix(p[2], *d >> 8 & 255) << 8 | mix(p[3], *d & 255);
+                if sum[0] != 0 {
+                    let c = |i: usize| sum[i] / sum[0];
+                    self.blend(tx as usize, ty as usize, c(1) << 16 | c(2) << 8 | c(3), sum[0] / (N * N) as u32);
+                }
             }
         }
     }
+}
+/// How wide `Frame::text` will draw this.
+pub fn text_width(size: usize, s: &str) -> i32 {
+    label_width(size as f32 * TEXT_PX, Weight::Semibold, s)
+}
+/// How wide `Frame::label` will draw this.
+pub fn label_width(px: f32, weight: Weight, s: &str) -> i32 {
+    font::width(px, weight, s)
+}
+/// Draw at the screen's own size instead of the smaller size games use. Sharp,
+/// but there are up to nine times as many pixels to fill. Call it before the
+/// first frame, or when no frame is waiting to be shown. Returns whether it worked.
+pub fn full_resolution(on: bool) -> bool {
+    unsafe { syscall(sys::FULL_RES, on as u64, 0, 0) == crate::abi::OK }
 }
 pub fn picture_size(data: &[u8]) -> (usize, usize) {
     (u32::from_le_bytes(data[0..4].try_into().unwrap()) as usize, u32::from_le_bytes(data[4..8].try_into().unwrap()) as usize)
