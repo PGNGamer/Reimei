@@ -288,7 +288,7 @@ def main(argv):
         view.load_uri("file://" + PAGE)
         window = Gtk.ApplicationWindow(application=app, title="Task Manager")
         window.set_default_size(1040, 720)
-        window.set_icon_name("reimei-logo")
+        window.set_icon_name("reimei-task-manager")
         window.set_child(view)
         state["view"], state["window"] = view, window
         window.present()
