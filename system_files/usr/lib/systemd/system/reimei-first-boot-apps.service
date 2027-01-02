@@ -2,12 +2,12 @@
 Description=Install Reimei default apps from Flathub
 Wants=network-online.target
 After=network-online.target
-ConditionPathExists=!/var/lib/nokaze/first-boot-apps.done
+ConditionPathExists=!/var/lib/reimei/first-boot-apps.done
 StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
-ExecStart=/usr/libexec/nokaze-first-boot-apps
+ExecStart=/usr/libexec/reimei-first-boot-apps
 Restart=on-failure
 RestartSec=60
 

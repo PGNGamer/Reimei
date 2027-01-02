@@ -2,7 +2,7 @@
 Type=Application
 Name=Install Windows Program
 Comment=Choose a Windows .exe or .msi to run or install
-Exec=nokaze-run-exe --pick
+Exec=reimei-run-exe --pick
 Icon=application-x-ms-dos-executable
 Terminal=false
 Categories=Utility;

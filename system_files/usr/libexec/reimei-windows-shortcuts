@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 """Turns Windows shortcuts inside the Reimei Windows environment into app menu entries.
 
-    nokaze-windows-shortcuts sync          create / remove app menu entries, print new names
-    nokaze-windows-shortcuts resolve LNK   print target, working folder and arguments (NUL separated)
+    reimei-windows-shortcuts sync          create / remove app menu entries, print new names
+    reimei-windows-shortcuts resolve LNK   print target, working folder and arguments (NUL separated)
 
 When a Windows installer finishes it leaves .lnk shortcuts on the Windows
 desktop and in the Windows Start Menu. `sync` reads those and writes matching
@@ -20,11 +20,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-PREFIX = Path(os.environ.get("WINEPREFIX") or Path.home() / "Games/nokaze-windows")
+PREFIX = Path(os.environ.get("WINEPREFIX") or Path.home() / "Games/reimei-windows")
 DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
 APPS_DIR = DATA_HOME / "applications"
-ICON_DIR = DATA_HOME / "icons/nokaze-windows"
-ENTRY_PREFIX = "nokaze-win-"
+ICON_DIR = DATA_HOME / "icons/reimei-windows"
+ENTRY_PREFIX = "reimei-win-"
 GENERIC_ICON = "application-x-ms-dos-executable"
 
 # Shortcuts installers add that are not programs anyone wants in the menu
@@ -284,7 +284,7 @@ def sync():
             "Type=Application",
             "Name=" + name.replace("\n", " "),
             "Comment=Windows program",
-            "Exec=nokaze-run-exe --shortcut " + exec_quote(str(lnk)),
+            "Exec=reimei-run-exe --shortcut " + exec_quote(str(lnk)),
             "Icon=" + (str(icon) if icon else GENERIC_ICON),
             "Terminal=false",
             "Categories=Utility;",

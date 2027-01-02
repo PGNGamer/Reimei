@@ -95,8 +95,8 @@ test -x "/usr/share/steam/compatibilitytools.d/${GE_DIR}/proton"
 rm -f "/tmp/${GE_FILE}" "/tmp/${GE_SUM:-none}"
 
 ### 3. Windows programs (.exe and .msi) #######################################
-# The tools themselves are in system_files (nokaze-run-exe and
-# nokaze-windows-shortcuts). Here: the icon extractor they use, and making
+# The tools themselves are in system_files (reimei-run-exe and
+# reimei-windows-shortcuts). Here: the icon extractor they use, and making
 # them the default when a .exe or .msi is double-clicked.
 
 # wrestool and icotool, used to give installed Windows programs their own icons
@@ -113,7 +113,7 @@ for mime in \
     application/vnd.microsoft.portable-executable \
     application/x-msi; do
     if ! grep -q "^${mime}=" "${MIME_FILE}"; then
-        sed -i "/^\[Default Applications\]/a ${mime}=nokaze-run-exe.desktop" "${MIME_FILE}"
+        sed -i "/^\[Default Applications\]/a ${mime}=reimei-run-exe.desktop" "${MIME_FILE}"
     fi
 done
 
@@ -131,7 +131,7 @@ for mime in \
     # Read the whole answer first: a pipe into "grep -q" can end the build by
     # closing early (exit 141).
     answer="$(LC_ALL=C gio mime "${mime}")"
-    [[ "${answer%%$'\n'*}" == *nokaze-run-exe.desktop ]]
+    [[ "${answer%%$'\n'*}" == *reimei-run-exe.desktop ]]
 done
 
 ### 4. Name ###################################################################
@@ -253,7 +253,7 @@ test -f "${LAYOUT}"
     echo
     echo "}"
     cat /usr/share/reimei/panel-layout.js
-    cat /usr/share/nokaze/desktop-layout.js
+    cat /usr/share/reimei/desktop-layout.js
 } > /tmp/reimei-layout.js
 install -m 0644 /tmp/reimei-layout.js "${LAYOUT}"
 rm -f /tmp/reimei-layout.js
@@ -273,21 +273,21 @@ kwriteconfig6 --file /etc/xdg/kcm-about-distrorc --group General --key Variant "
 gtk-update-icon-cache -f /usr/share/icons/hicolor || :
 
 ### 6. Boot logo ##############################################################
-# A Plymouth theme named "nokaze": a copy of the standard spinner theme with
+# A Plymouth theme named "reimei": a copy of the standard spinner theme with
 # the Reimei logo in the middle of a black screen and the spinner below it.
 # The boot screen is stored inside the initramfs, so that is rebuilt at the end.
 
 SPINNER=/usr/share/plymouth/themes/spinner
-THEME=/usr/share/plymouth/themes/nokaze
+THEME=/usr/share/plymouth/themes/reimei
 test -f "${SPINNER}/spinner.plymouth"
 
 # Start from a full copy of the spinner theme, then put the Reimei logo back on top
 cp -R "${SPINNER}/." "${THEME}/"
-cp -f /ctx/system_files/usr/share/plymouth/themes/nokaze/watermark.png "${THEME}/watermark.png"
-mv "${THEME}/spinner.plymouth" "${THEME}/nokaze.plymouth"
+cp -f /ctx/system_files/usr/share/plymouth/themes/reimei/watermark.png "${THEME}/watermark.png"
+mv "${THEME}/spinner.plymouth" "${THEME}/reimei.plymouth"
 
 set_theme_key() {
-    local key="$1" value="$2" file="${THEME}/nokaze.plymouth"
+    local key="$1" value="$2" file="${THEME}/reimei.plymouth"
     if grep -q "^${key}=" "${file}"; then
         sed -i "s|^${key}=.*|${key}=${value}|" "${file}"
     else
@@ -304,7 +304,7 @@ set_theme_key VerticalAlignment .8
 set_theme_key BackgroundStartColor 0x000000
 set_theme_key BackgroundEndColor 0x000000
 
-plymouth-set-default-theme nokaze
+plymouth-set-default-theme reimei
 
 ### 7. First-start setup (creates the account) ################################
 # Like Windows' first start: the first time an installed PC boots, before any
@@ -317,14 +317,14 @@ dnf5 install -y plasma-setup
 systemctl enable plasma-setup.service
 
 ### 8. Setup window ###########################################################
-# nokaze-setup shows the animated setup page (system_files/usr/share/nokaze/setup)
+# reimei-setup shows the animated setup page (system_files/usr/share/reimei/setup)
 # the first time each user signs in, after the first-start setup above. It is a small GTK window with a web view.
 
 dnf5 install -y webkitgtk6.0 python3-gobject
 
 ### 9. First-boot apps ########################################################
 
-systemctl enable nokaze-first-boot-apps.service
+systemctl enable reimei-first-boot-apps.service
 
 ### 10. One installer for every graphics card ##################################
 # The installer carries the AMD/Intel image. After the first start,
@@ -572,7 +572,7 @@ for modules_dir in /usr/lib/modules/*/; do
     chmod 0600 "${modules_dir}initramfs.img"
     # The boot logo should be in it
     listing="$(lsinitrd "${modules_dir}initramfs.img" 2>/dev/null || :)"
-    if [[ "${listing}" != *"themes/nokaze/watermark.png"* ]]; then
+    if [[ "${listing}" != *"themes/reimei/watermark.png"* ]]; then
         echo "::warning title=Boot logo::The start-up image for ${kernel} does not list Reimei's boot logo."
     fi
 done

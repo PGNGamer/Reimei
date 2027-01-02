@@ -103,7 +103,7 @@ dnf5 install -y gamescope mangohud mangohud.i686 vkBasalt vkBasalt.i686 gamemode
 dnf5 install -y --skip-unavailable vulkan-tools libva-utils fuse fuse-libs distrobox
 
 # umu-launcher runs Windows programs with Proton outside Steam. "Run Windows
-# Program" (nokaze-run-exe) uses it, and so do Heroic and Lutris. Fedora does
+# Program" (reimei-run-exe) uses it, and so do Heroic and Lutris. Fedora does
 # not package it, so this takes the project's own release: one self-contained
 # Python program. Newest release first; the first one with that download wins.
 UMU_REPO="https://github.com/Open-Wine-Components/umu-launcher"

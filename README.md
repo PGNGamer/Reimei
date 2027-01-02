@@ -7,7 +7,7 @@ A gaming desktop operating system. It plays Linux games natively and Windows gam
   <img src="branding/kuraboshi/kuraboshi-logo-on-light.svg" alt="Kuraboshi" height="44">
 </picture>
 
-Reimei is made by **Kuraboshi**. Reimei (黎明) is Japanese for daybreak, the dawn of something new. It is built directly on [Fedora](https://fedoraproject.org)'s KDE desktop, and the gaming parts are added from the projects that make them (see [Where the parts come from](#where-the-parts-come-from)). The name is set by `OS_NAME` at the top of `build_files/build.sh`, and the maker's name by `OS_VENDOR` beside it. A few internal program names still begin with `nokaze-`; nobody using the PC sees those.
+Reimei is made by **Kuraboshi**. Reimei (黎明) is Japanese for daybreak, the dawn of something new. It is built directly on [Fedora](https://fedoraproject.org)'s KDE desktop, and the gaming parts are added from the projects that make them (see [Where the parts come from](#where-the-parts-come-from)). The name is set by `OS_NAME` at the top of `build_files/build.sh`, and the maker's name by `OS_VENDOR` beside it.
 
 > **Status: checked in a virtual PC, not yet on real hardware.** Every build is installed into a virtual PC on GitHub, started, signed in to and checked from the inside, and a PC running the previous version is updated to the new one to prove that nothing is lost. The installer ISO is started and used the same way. A virtual PC has no real graphics card, controller or Wi-Fi, so games, NVIDIA cards and the quirks of real hardware are untested. Test on a spare drive before installing on a PC you rely on.
 
@@ -41,7 +41,7 @@ Reimei is made by **Kuraboshi**. Reimei (黎明) is Japanese for daybreak, the d
 | Everyday apps | A picture viewer, a PDF reader, a calculator, a video player and two tools for managing apps |
 | Task Manager and Files | Reimei's own task manager and file manager. Files is described below. |
 
-The launchers and apps in the table are downloaded from Flathub the first time the PC is online, a few gigabytes in the background. Until that finishes they are missing from the menu. The list is one file: `system_files/usr/share/nokaze/flatpaks.list`.
+The launchers and apps in the table are downloaded from Flathub the first time the PC is online, a few gigabytes in the background. Until that finishes they are missing from the menu. The list is one file: `system_files/usr/share/reimei/flatpaks.list`.
 
 ## Windows programs
 
@@ -51,7 +51,7 @@ Windows programs that are not games work the same way games do: through GE-Proto
 - **Installed programs show up in the app menu.** When an installer finishes, the shortcuts it created are turned into normal menu entries, with the program's own icon. Uninstalling removes them again.
 - **Windows Program Settings** opens the Windows settings panel (Windows version, libraries, drives). **Remove Windows Programs** opens the uninstall list.
 - The first time, it downloads the Visual C++ runtime and the standard Windows fonts, which most programs expect. That takes a few minutes and needs internet.
-- Everything installed this way lives in one folder, `~/Games/nokaze-windows`. Deleting that folder removes all of it and starts fresh.
+- Everything installed this way lives in one folder, `~/Games/reimei-windows`. Deleting that folder removes all of it and starts fresh.
 
 What to expect: many ordinary Windows programs and older software run. Some do not, and no Linux system can change that: current Adobe apps, Microsoft 365 desktop apps, Microsoft Store apps, and anything that installs its own Windows driver (some VPNs, anti-virus, hardware tools). Check a program at [appdb.winehq.org](https://appdb.winehq.org) first.
 
@@ -79,7 +79,7 @@ Not in this first version: dragging files between Files and other apps, tabs, ne
 
 | Part | What it is | File |
 |---|---|---|
-| Boot logo | Reimei logo centred on black with a spinner below it | `system_files/usr/share/plymouth/themes/nokaze/watermark.png` |
+| Boot logo | Reimei logo centred on black with a spinner below it | `system_files/usr/share/plymouth/themes/reimei/watermark.png` |
 | Wallpaper | Six wallpapers. "Reimei" (beam of light with the logo) is the default for desktop, lock screen and login screen; Dusk, Dawn, Ridge, Aurora and Halo are in the wallpaper list and in Reimei Setup | `system_files/usr/share/wallpapers/` |
 | Colours | "Reimei" colour scheme: KDE's Breeze Dark with deeper blue-black surfaces and the logo's blue as the accent | `system_files/usr/share/color-schemes/Reimei.colors` |
 | Font | Reimei Sans, Reimei's own typeface in the plain, rounded style of modern phone and desktop interfaces, in five weights. Used for the desktop, menus, window titles, the sign-in and lock screens, and Reimei's own screens. It has the Latin alphabet (English and the other European languages written with it); Japanese, Cyrillic and every other script come from the system's other fonts | `system_files/usr/share/fonts/reimei-sans/` |
@@ -107,10 +107,10 @@ The first time a user signs in, a full-window setup page opens. It has five anim
 | Part | File |
 |---|---|
 | The page (design, text, animations, the list of extra apps) | `branding/setup/setup-page.html`, then run `python3 tools/make-setup-page.py` |
-| The window that shows it and carries out the choices | `system_files/usr/bin/nokaze-setup` |
+| The window that shows it and carries out the choices | `system_files/usr/bin/reimei-setup` |
 | A copy that opens in any web browser, for previewing | `branding/setup/preview.html` |
 
-The page was tested in a browser, at desktop and phone width and with a stand-in for the operating system. The window program uses GTK and WebKit, which could not be run here, so it is the least proven part of this repository. To add an extra app, add it to `EXTRAS` in both the page and `nokaze-setup`; the window refuses anything not on its own list.
+The page was tested in a browser, at desktop and phone width and with a stand-in for the operating system. The window program uses GTK and WebKit, which could not be run here, so it is the least proven part of this repository. To add an extra app, add it to `EXTRAS` in both the page and `reimei-setup`; the window refuses anything not on its own list.
 
 Each extra app shows a plain pictogram. When the PC is online, the window looks up each app's own icon on Flathub and the page swaps it in; offline, and in the browser preview, the pictograms stay.
 
@@ -182,7 +182,7 @@ sudo bootc switch ghcr.io/pgngamer/reimei-nvidia-legacy:latest
 | To change | Edit |
 |---|---|
 | The OS name or default PC name | `OS_NAME` and `OS_HOSTNAME` in `build_files/build.sh` |
-| Apps installed on first boot | `system_files/usr/share/nokaze/flatpaks.list` |
+| Apps installed on first boot | `system_files/usr/share/reimei/flatpaks.list` |
 | Programs built into the system itself | add a `dnf5 install -y <package>` line to `build_files/base.sh` |
 | The logo, wallpapers or colours | `tools/make-logo.py` and `tools/make-branding.py`, then run the three scripts under "The Reimei look" |
 | Any other system file or setting | put the file under `system_files/` at the path it should have on the PC |
@@ -209,7 +209,7 @@ Reimei is put together from these, each taken from the project that makes it. No
 | umu-launcher | [Open Wine Components](https://github.com/Open-Wine-Components/umu-launcher), its own release | `build_files/base.sh` |
 | GE-Proton | [GloriousEggroll](https://github.com/GloriousEggroll/proton-ge-custom), its own release, checksum checked | `build_files/build.sh` |
 | Firefox | [Mozilla](https://www.mozilla.org/firefox/), its own release, checksum checked | `build_files/build.sh` |
-| Apps | [Flathub](https://flathub.org) | `system_files/usr/share/nokaze/flatpaks.list` |
+| Apps | [Flathub](https://flathub.org) | `system_files/usr/share/reimei/flatpaks.list` |
 | The desktop look, first start, setup, Files, Task Manager, Windows program support, updater, installer screens, USB Creator | Reimei | `system_files/`, `installer/`, `branding/`, `tools/` |
 
 The Reimei colour scheme is derived from KDE's Breeze Dark (`branding/BreezeDark.colors`, LGPL-2.0-or-later). The setup page embeds the Inter typeface, and the kanji in the logo are outlines from Noto Sans CJK JP (both SIL Open Font License). The installer ISO is assembled with [build-container-installer](https://github.com/JasonN3/build-container-installer) around Fedora's installer.

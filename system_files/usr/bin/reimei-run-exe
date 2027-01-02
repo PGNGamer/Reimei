@@ -1,21 +1,21 @@
 #!/usr/bin/bash
 # Windows program support for Reimei.
 #
-#   nokaze-run-exe FILE [ARGS]     run a .exe, or install a .msi
-#   nokaze-run-exe --shortcut LNK  start an installed program from its Windows shortcut
-#   nokaze-run-exe --pick          choose a .exe or .msi in a file dialog
-#   nokaze-run-exe --settings      open the Windows settings panel (winecfg)
-#   nokaze-run-exe --remove        open the Windows "remove programs" list
-#   nokaze-run-exe --sync          refresh the app menu from installed programs
+#   reimei-run-exe FILE [ARGS]     run a .exe, or install a .msi
+#   reimei-run-exe --shortcut LNK  start an installed program from its Windows shortcut
+#   reimei-run-exe --pick          choose a .exe or .msi in a file dialog
+#   reimei-run-exe --settings      open the Windows settings panel (winecfg)
+#   reimei-run-exe --remove        open the Windows "remove programs" list
+#   reimei-run-exe --sync          refresh the app menu from installed programs
 #
 # Programs run with the GE-Proton built into the OS, through umu-launcher
 # (built into Reimei). They all share one Windows environment, kept in
-# ~/Games/nokaze-windows. Deleting that folder removes every Windows program
+# ~/Games/reimei-windows. Deleting that folder removes every Windows program
 # installed this way and starts fresh.
 
 set -u
 
-SHORTCUTS=/usr/libexec/nokaze-windows-shortcuts
+SHORTCUTS=/usr/libexec/reimei-windows-shortcuts
 TOOLS=/usr/share/steam/compatibilitytools.d
 
 proton="$(find "${TOOLS}" -maxdepth 1 -type d -name 'GE-Proton*' 2>/dev/null | sort -V | tail -n 1)"
@@ -23,7 +23,7 @@ if [[ -n "${proton}" ]]; then
     export PROTONPATH="${proton}"
 fi
 export GAMEID="${GAMEID:-umu-default}"
-export WINEPREFIX="${WINEPREFIX:-${HOME}/Games/nokaze-windows}"
+export WINEPREFIX="${WINEPREFIX:-${HOME}/Games/reimei-windows}"
 
 notify() {
     if command -v notify-send >/dev/null 2>&1; then
@@ -42,10 +42,10 @@ usage() {
 # Needs internet. If it fails it is tried again on the next run.
 prepare() {
     mkdir -p "${WINEPREFIX}"
-    [[ -f "${WINEPREFIX}/.nokaze-ready" || "${NOKAZE_SKIP_RUNTIMES:-0}" == "1" ]] && return 0
+    [[ -f "${WINEPREFIX}/.reimei-ready" || "${REIMEI_SKIP_RUNTIMES:-0}" == "1" ]] && return 0
     notify "Setting up Windows program support" "This happens once and takes a few minutes."
     if umu-run winetricks vcrun2022 corefonts; then
-        touch "${WINEPREFIX}/.nokaze-ready"
+        touch "${WINEPREFIX}/.reimei-ready"
     else
         echo "Could not install the Visual C++ runtime and fonts; will try again next time." >&2
     fi
@@ -110,6 +110,10 @@ run_shortcut() {
         umu-run start /unix "${lnk}"
     fi
 }
+
+# Normally done before the desktop starts. Here too, so that programs in a folder
+# with the old name are never left behind.
+/usr/libexec/reimei-rename || :
 
 case "${1:-}" in
     "" | -h | --help)

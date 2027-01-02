@@ -72,7 +72,7 @@ system_checks() {
     fi
 
     echo "Reimei's own parts"
-    for name in firefox reimei-task-manager reimei-files nokaze-run-exe nokaze-setup cage flatpak; do
+    for name in firefox reimei-task-manager reimei-files reimei-run-exe reimei-setup cage flatpak; do
         check "${name} is installed" command -v "${name}"
     done
     check "Task Manager can read this PC" reimei-task-manager --sample
@@ -124,7 +124,7 @@ desktop_checks() {
     if [[ "${line}" == *reimei-files.desktop* ]]; then ok "folders open in Reimei Files"; else bad "folders open in: ${line}"; fi
     for kind in application/x-msdownload application/vnd.microsoft.portable-executable application/x-msi; do
         line="$("${run[@]}" gio mime "${kind}" 2>/dev/null | head -n 1)"
-        if [[ "${line}" == *nokaze-run-exe.desktop* ]]; then ok "${kind} opens with Run Windows Program"; else bad "${kind} opens with: ${line}"; fi
+        if [[ "${line}" == *reimei-run-exe.desktop* ]]; then ok "${kind} opens with Run Windows Program"; else bad "${kind} opens with: ${line}"; fi
     done
     line="$("${run[@]}" xdg-settings get default-web-browser 2>/dev/null)"
     is "web browser" "${line}" "firefox.desktop"
@@ -141,6 +141,7 @@ moved_checks() {
     echo "What the PC had before the update is still there"
     check "the account ${user}" id "${user}"
     is "a document in the home folder" "$(cat "${home}/Documents/kept.txt" 2>/dev/null)" "written before the update"
+    is "Windows programs, moved to the folder's present name" "$(cat "${home}/Games/reimei-windows/drive_c/kept.txt" 2>/dev/null)" "a Windows program"
     check "the account can still become administrator" bash -c "id -nG '${user}' | grep -qw wheel"
     line="$(flatpak list --system --app --columns=application 2>/dev/null | paste -sd ' ')"
     if [[ -e /var/lib/reimei-test-app ]]; then
@@ -172,11 +173,11 @@ windows_checks() {
         mapfile -t session < <(tr '\0' '\n' < "/proc/${shell_pid}/environ" | grep -E '^(DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP)=')
     fi
     started="$(date +%s)"
-    # NOKAZE_SKIP_RUNTIMES: without the one-time download of Microsoft's Visual C++
+    # REIMEI_SKIP_RUNTIMES: without the one-time download of Microsoft's Visual C++
     # runtime and fonts, which this small program does not need
     out="$(cd "${folder}" && timeout 1800 runuser -u "${user}" -- env "HOME=${home}" "XDG_RUNTIME_DIR=/run/user/${uid}" \
-        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" "${session[@]}" NOKAZE_SKIP_RUNTIMES=1 \
-        nokaze-run-exe "${folder}/hello.exe" 2>&1)"
+        "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" "${session[@]}" REIMEI_SKIP_RUNTIMES=1 \
+        reimei-run-exe "${folder}/hello.exe" 2>&1)"
     rc=$?
     took=$(( $(date +%s) - started ))
     out="$(cat "${folder}/reimei-windows-test.txt" 2>/dev/null | tr -d '\r')"$'\n'"${out}"

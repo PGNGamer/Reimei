@@ -163,7 +163,7 @@ install_to_drive() {
         --root-ssh-authorized-keys /output/authorized_keys \
         --karg console=ttyS0,115200 \
         --karg systemd.wants=sshd.service \
-        --karg systemd.mask=nokaze-first-boot-apps.service \
+        --karg systemd.mask=reimei-first-boot-apps.service \
         "$@" \
         /output/disk.raw
     echo "::endgroup::"
@@ -339,13 +339,13 @@ first_start_to_desktop() {
     create_account_and_sign_in
     wait_for_desktop
     screenshot "2-first-sign-in"
-    if vm pgrep -u "${TEST_USER}" -f nokaze-setup >/dev/null 2>&1; then
+    if vm pgrep -u "${TEST_USER}" -f reimei-setup >/dev/null 2>&1; then
         echo "  ok    Reimei Setup opened at the first sign-in"
     else
         echo "  FAIL  Reimei Setup did not open at the first sign-in"
         failed=1
     fi
-    vm pkill -u "${TEST_USER}" -f nokaze-setup || :
+    vm pkill -u "${TEST_USER}" -f reimei-setup || :
     sleep 8
     screenshot "3-desktop"
     desktop_picture "3-desktop-from-inside"
@@ -429,7 +429,8 @@ moved_pc() {
     local had_it=0
     sudo podman image exists "${FROM}" && had_it=1
     install_to_drive "${FROM}" --target-imgref "${UPDATE_ADDRESS}" \
-        --karg systemd.mask=bazzite-flatpak-manager.service
+        --karg systemd.mask=bazzite-flatpak-manager.service \
+        --karg systemd.mask=nokaze-first-boot-apps.service
     # It is on the virtual drive now; the copy on this machine only takes room
     ((had_it)) || sudo podman rmi "${FROM}" >/dev/null 2>&1 || :
     start_vm
@@ -443,7 +444,7 @@ moved_pc() {
 
     create_account_and_sign_in
     wait_for_desktop
-    vm pkill -u "${TEST_USER}" -f nokaze-setup || :
+    vm pkill -u "${TEST_USER}" -f "(nokaze|reimei)-setup" || :
     sleep 5
     screenshot "2-before-desktop"
 
@@ -454,6 +455,10 @@ home="\$(getent passwd ${TEST_USER} | cut -d: -f6)"
 install -d -o ${TEST_USER} -g ${TEST_USER} "\${home}/Documents"
 printf 'written before the update' > "\${home}/Documents/kept.txt"
 chown ${TEST_USER}: "\${home}/Documents/kept.txt"
+# a Windows program from when Reimei's own files still began with "nokaze"
+install -d -o ${TEST_USER} -g ${TEST_USER} "\${home}/Games" "\${home}/Games/nokaze-windows" "\${home}/Games/nokaze-windows/drive_c"
+printf 'a Windows program' > "\${home}/Games/nokaze-windows/drive_c/kept.txt"
+chown ${TEST_USER}: "\${home}/Games/nokaze-windows/drive_c/kept.txt"
 hostnamectl set-hostname reimei-test-pc
 hostname > /var/lib/reimei-test-hostname
 # one small app from Flathub, installed the way the app store does
@@ -503,7 +508,7 @@ VM
     fi
     echo "  ok    the PC restarted"
     wait_for_desktop
-    vm pkill -u "${TEST_USER}" -f nokaze-setup || :
+    vm pkill -u "${TEST_USER}" -f reimei-setup || :
     sleep 5
     screenshot "3-after-desktop"
 
@@ -572,7 +577,7 @@ PY
     cat >> "${WORK}/answers/ks.cfg" <<KS
 %post
 systemctl enable sshd.service
-systemctl mask nokaze-first-boot-apps.service
+systemctl mask reimei-first-boot-apps.service
 mkdir -p /etc/tmpfiles.d
 cat > /etc/tmpfiles.d/image-test-root-ssh.conf <<CONF
 d /root/.ssh 0700 root root - -
