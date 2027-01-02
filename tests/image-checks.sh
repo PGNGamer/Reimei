@@ -317,16 +317,14 @@ LIST
 
     echo "Programs, scripts, installers and settings"
     double_click "32-bit/old program.exe" "${folder}/32-bit/reimei-windows-test.txt" "written by a Windows program" "a 32-bit program ran"
-    # Proton's own way of running 32-bit programs (reimei-run-exe says why it is
-    # not used). Only a note: when it works here, that choice can be looked at again.
-    rm -f "${folder}/32-bit/reimei-windows-test.txt"
-    line="$(as_user env PROTON_USE_WOW64=0 WINEDEBUG=err+all timeout 90 reimei-run-exe "${folder}/32-bit/old program.exe")"
-    if [[ -s "${folder}/32-bit/reimei-windows-test.txt" ]]; then
-        note "32-bit programs also run Proton's own way, without PROTON_USE_WOW64"
-    else
-        note "32-bit programs do not run Proton's own way, without PROTON_USE_WOW64:"
-        grep -v ProtonFixes <<<"${line}" | tail -n 12 | cut -c1-240 | sed 's/^/          /'
+    if [[ ! -s "${folder}/32-bit/reimei-windows-test.txt" ]]; then
+        # Whether Proton's other way of running 32-bit programs does better
+        line="$(as_user env PROTON_USE_WOW64=1 WINEDEBUG=err+all,+loaddll,+process timeout 90 reimei-run-exe "${folder}/32-bit/old program.exe")"
+        note "the same with PROTON_USE_WOW64=1: $(cat "${folder}/32-bit/reimei-windows-test.txt" 2>/dev/null || echo nothing)"
+        grep -v ProtonFixes <<<"${line}" | tail -n 30 | cut -c1-240 | sed 's/^/          /'
     fi
+    line="$(journalctl -b --no-pager 2>/dev/null | grep 'avc:  denied' | grep execmod | tail -n 3)"
+    if [[ -z "${line}" ]]; then ok "SELinux lets Windows programs load their libraries"; else bad "SELinux stops a Windows program: ${line}"; fi
     double_click "set up (1).bat" "${folder}/from-bat.txt" "written by a batch file" "a batch file ran"
     double_click "this & that.CMD" "${folder}/from-cmd.txt" "written by a command file" "a command file ran"
     double_click "script.vbs" "${folder}/from-vbs.txt" "written by a VBScript" "a VBScript ran"
@@ -409,13 +407,13 @@ LIST
     if comes_true 420 test -e "${prefix}/.reimei-ready"; then
         ok "the Visual C++ runtime and Windows fonts were set up in the background"
     else
-        line="$(journalctl -b --no-pager -o cat "_UID=$(id -u "${user}")" | grep -v ProtonFixes)"
+        line="$(cat "${prefix}/reimei-setup.log" 2>/dev/null)"
         if grep -i -E 'Downloading .* failed|unable to resolve|could not resolve|ERROR [45][0-9][0-9]' <<<"${line}" >/dev/null; then
             note "the background setup of the Visual C++ runtime and fonts could not download its files"
         else
             bad "the background setup of the Visual C++ runtime and fonts did not finish"
         fi
-        grep -n -E 'winetricks|Executing|warning|wine|cabextract|Visual C' <<<"${line}" | tail -n 40 | cut -c1-240 | sed 's/^/          /'
+        grep -v ProtonFixes <<<"${line}" | tail -n 40 | cut -c1-240 | sed 's/^/          /'
     fi
 
     # Left open for the picture of the screen

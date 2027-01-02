@@ -25,9 +25,6 @@ if [[ -n "${proton}" ]]; then
     export PROTONPATH="${proton}"
 fi
 export GAMEID="${GAMEID:-umu-default}"
-# 32-bit Windows programs (most installers) run inside 64-bit Wine. Proton's own
-# way needs 32-bit Linux libraries, and Steam's runtime 4 leaves most of them out.
-export PROTON_USE_WOW64="${PROTON_USE_WOW64:-1}"
 export WINEPREFIX="${WINEPREFIX:-${HOME}/Games/reimei-windows}"
 
 notify() {
@@ -58,9 +55,9 @@ windows_path() {
     printf 'Z:%s' "${1//\//\\}"
 }
 
-# Starts one of Windows' own programs (msiexec, regedit ...). By its full path:
-# given only a name, Proton 11 takes another way to start it, which ends at once
-# without a message.
+# Starts one of Windows' own programs (msiexec, regedit ...). By its full path, so
+# that Proton starts it the way it starts any other program; given only a name, it
+# goes through Wine's 32-bit loader first.
 windows_tool() {
     local name="$1" folder=windows/system32
     shift
@@ -94,10 +91,11 @@ prepare() {
     fi
     [[ -n "${quiet}" ]] || notify "Setting up Windows program support" "This happens once and takes a few minutes."
     # (the lock is not handed on: Windows' background services outlive the setup)
-    if timeout 1800 umu-run winetricks vcrun2022 corefonts {lock}>&-; then
+    # What happened is in reimei-setup.log in that folder
+    if timeout 1800 umu-run winetricks vcrun2022 corefonts >"${WINEPREFIX}/reimei-setup.log" 2>&1 {lock}>&-; then
         touch "${WINEPREFIX}/.reimei-ready"
     else
-        echo "Could not install the Visual C++ runtime and fonts; will try again next time." >&2
+        echo "Could not install the Visual C++ runtime and fonts; will try again next time (see ${WINEPREFIX}/reimei-setup.log)." >&2
     fi
     exec {lock}>&-
 }
