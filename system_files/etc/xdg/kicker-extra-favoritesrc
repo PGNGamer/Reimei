@@ -1,0 +1,7 @@
+# Fedora pins its own choice of apps in the Start menu of a new user here, in
+# place of the system's. Reimei's are in
+# /usr/share/plasma/plasmoids/org.reimei.start/contents/config/main.xml
+[General]
+Prepend=
+Append=
+IgnoreDefaults=false

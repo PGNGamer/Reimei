@@ -11,6 +11,7 @@ PlasmoidItem {
     id: start
 
     property string searchText: ""
+    readonly property int favoriteIdRole: Qt.UserRole + 3   // (Plasma's launcher parts give it no name here)
 
     readonly property Kicker.RootModel apps: Kicker.RootModel {
         autoPopulate: false
@@ -31,12 +32,33 @@ PlasmoidItem {
             // One list of pinned apps per user, whichever taskbar the button is on. Plasma
             // shares it with its own menu: what was pinned there is pinned here as well.
             favoritesModel.initForClient("org.reimei.start.favorites");
-            if (!Plasmoid.configuration.pinnedDone) {
-                if (favoritesModel.count < 1) {
-                    favoritesModel.portOldFavorites(Plasmoid.configuration.pinned);
-                }
-                Plasmoid.configuration.pinnedDone = true;
+            if (!Plasmoid.configuration.pinsChosen) {
+                pinOurs();
+                Plasmoid.configuration.pinsChosen = true;
             }
+        }
+
+        // For a user who has no pinned apps, or still exactly the ones that KDE and
+        // Fedora begin with: those have another file manager, and no games
+        function pinOurs() {
+            const now = [];
+            for (let i = 0; i < favoritesModel.count; ++i) {
+                now.push(String(favoritesModel.data(favoritesModel.index(i, 0), start.favoriteIdRole)).replace(/^applications:/, ""));
+            }
+            const browser = ["preferred://browser", "firefox.desktop", "org.mozilla.firefox.desktop"];
+            const always = ["systemsettings.desktop", "org.kde.dolphin.desktop", "org.kde.discover.desktop"];
+            const sometimes = ["org.kde.kate.desktop", "org.kde.kwrite.desktop", "org.kde.konsole.desktop"];
+            if (now.length > 0 && !(always.every(app => now.includes(app))
+                    && now.every(app => browser.concat(always, sometimes).includes(app)))) {
+                return;
+            }
+            const ours = Plasmoid.configuration.pinned;
+            for (const app of now) {
+                if (!ours.includes(app)) {
+                    favoritesModel.removeFavorite("applications:" + app);
+                }
+            }
+            favoritesModel.portOldFavorites(ours);
         }
     }
 
