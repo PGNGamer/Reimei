@@ -52,9 +52,37 @@ dnf -y download --srpm --destdir "${BUILD}/srpm" "kernel-${WANT}"
 SRPM="$(find "${BUILD}/srpm" -name "kernel-${WANT}.src.rpm" | head -n 1)"
 test -f "${SRPM}"
 # Only a source package signed with Fedora's key is used
-rpmkeys --import /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-"$(rpm -E '%fedora')"-primary
-rpmkeys --checksig "${SRPM}" | tee "${BUILD}/srpm/checksig"
-grep -qE ': digests signatures OK$' "${BUILD}/srpm/checksig"
+# (the key that Fedora's own package repository is set up to trust).
+FEDORA="$(rpm -E '%fedora')"
+KEYS="$(
+    {
+        # The key files named in Fedora's own repository settings
+        sed -n 's/^gpgkey *= *//p' /etc/yum.repos.d/fedora.repo /etc/yum.repos.d/fedora-updates.repo 2>/dev/null |
+            tr ' ,' '\n\n' | sed -n 's|^file://||p' |
+            sed -e "s/\$releasever/${FEDORA}/g" -e "s/\$basearch/x86_64/g" || true
+        # and where Fedora's key package puts them
+        ls /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-"${FEDORA}"-* \
+            /usr/share/distribution-gpg-keys/fedora/RPM-GPG-KEY-fedora-"${FEDORA}"-primary 2>/dev/null || true
+    } | while read -r key; do
+        if [[ -f "${key}" ]]; then readlink -f "${key}"; fi
+    done | sort -u
+)"
+# dnf has usually put that key in rpm's keyring already, when it installed
+# the tools above. Adding it again does no harm.
+while read -r key; do
+    [[ -n "${key}" ]] || continue
+    echo "Trusting ${key}"
+    rpmkeys --import "${key}" || echo "rpm did not take ${key}; relying on the keys dnf added"
+done <<< "${KEYS}"
+rpmkeys --checksig "${SRPM}" | tee "${BUILD}/srpm/checksig" || true
+if ! grep -qE ': digests signatures OK$' "${BUILD}/srpm/checksig"; then
+    echo "::error::The kernel source package is not signed by a key this Fedora trusts"
+    rpmkeys --checksig --verbose "${SRPM}" || true
+    rpm -q gpg-pubkey || true
+    ls -l /etc/pki/rpm-gpg/ /etc/yum.repos.d/ || true
+    grep -H gpgkey /etc/yum.repos.d/*.repo || true
+    exit 1
+fi
 rpm -i --define "_topdir ${TOP}" "${SRPM}"
 SPEC="${TOP}/SPECS/kernel.spec"
 test -f "${SPEC}"
