@@ -1,0 +1,8 @@
+# Reimei gaming kernel settings: boot options.
+#
+# preempt=full: the kernel lets a task that just woke up (the game's frame or
+# sound thread after a key press or a finished frame) take the processor at
+# once. Bazzite's kernel is built to allow this choice at start-up and defaults
+# to "lazy", which can wait for the next timer tick (up to 1 ms). This shortens
+# reaction time; it does not raise frame rates.
+kargs = ["preempt=full"]

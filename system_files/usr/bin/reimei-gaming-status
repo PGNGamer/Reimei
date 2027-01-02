@@ -1,0 +1,33 @@
+#!/bin/bash
+# Shows which of Reimei's gaming kernel settings are active on this PC.
+# Reads only; changes nothing. Run it in a terminal: reimei-gaming-status
+
+read_file() { cat "$1" 2>/dev/null || echo "not available"; }
+
+row() { printf '%-26s %s\n' "$1" "$2"; }
+
+row "Kernel" "$(uname -r)"
+
+if grep -qw 'preempt=full' /proc/cmdline; then
+    row "Instant task switching" "on (preempt=full)"
+else
+    row "Instant task switching" "off (takes effect after the next update and restart)"
+fi
+
+state="$(read_file /sys/kernel/sched_ext/state)"
+if [[ "${state}" == "enabled" ]]; then
+    row "Game scheduler" "on ($(read_file /sys/kernel/sched_ext/root/ops))"
+else
+    row "Game scheduler" "off (kernel's normal scheduler; state: ${state})"
+fi
+
+if [[ -e /dev/ntsync ]]; then
+    row "Windows game sync (ntsync)" "available"
+else
+    row "Windows game sync (ntsync)" "not available"
+fi
+
+row "Swap to compressed memory" "swappiness $(read_file /proc/sys/vm/swappiness), $(awk 'NR > 1 && $1 ~ /zram/ { n++ } END { print n + 0 }' /proc/swaps) zram device(s)"
+row "Freeze protection" "$(read_file /sys/kernel/mm/lru_gen/min_ttl_ms) ms"
+row "Large memory pages" "$(read_file /sys/kernel/mm/transparent_hugepage/enabled)"
+row "Timer" "$(grep -m 1 -oE 'CONFIG_HZ=[0-9]+' "/usr/lib/modules/$(uname -r)/config" 2>/dev/null | cut -d= -f2 || echo unknown) Hz"

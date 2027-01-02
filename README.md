@@ -30,6 +30,7 @@ Reimei is built on [Bazzite](https://bazzite.gg) (Fedora). Reimei (黎明) is Ja
 | Reimei Setup | An animated welcome and setup window the first time each user signs in. See below. |
 | Reimei desktop and boot logo | Reimei wallpaper, colours and logo, and the Reimei logo while the PC starts. See below. |
 | Firefox and basic desktop apps | The official Bazzite installer adds these; this installer does not, so Reimei installs them itself |
+| Gaming kernel settings | Reimei's own tuning on top of Bazzite's gaming kernel: a game scheduler, instant task switching, and memory settings for compressed swap. The kernel itself is Bazzite's, unchanged. See [docs/kernel.md](docs/kernel.md). |
 
 The launchers and apps in the table are downloaded from Flathub the first time the PC is online, a few gigabytes in the background. Until that finishes they are missing from the menu. The list is one file: `system_files/usr/share/nokaze/flatpaks.list`.
 
@@ -150,6 +151,7 @@ Secure Boot: Bazzite's kernel is signed with Universal Blue's key, which has to 
 | Programs built into the system itself | add a `dnf5 install -y <package>` line to `build_files/build.sh` |
 | The logo, wallpapers or colours | `tools/make-logo.py` and `tools/make-branding.py`, then run the three scripts under "The Reimei look" |
 | Any other system file or setting | put the file under `system_files/` at the path it should have on the PC |
+| The gaming kernel settings | the four files listed in [docs/kernel.md](docs/kernel.md) |
 | The Bazzite version it is built on | `base_image` in `.github/workflows/build.yml` |
 
 Every change pushed to the `main` branch rebuilds the images, and installed PCs pick the new version up with their next update.
