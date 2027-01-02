@@ -605,6 +605,26 @@ for modules_dir in /usr/lib/modules/*/; do
 done
 ((found_kernel))
 
+# Whether the kernel carries a signature, for the image's label (see rechunk in the
+# Justfile): a PC with Secure Boot on uses it to leave out a version it could not
+# start. A signed program has a certificate table: the fifth entry in the list of
+# tables in its header.
+python3 - /usr/lib/modules/*/vmlinuz > /usr/share/reimei/kernel-signed <<'PY'
+import struct
+import sys
+
+def signed(path):
+    data = open(path, "rb").read(4096)
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    assert data[pe:pe + 4] == b"PE\0\0", f"{path} is not a program the firmware can start"
+    optional = pe + 24
+    tables = optional + {0x10B: 96, 0x20B: 112}[struct.unpack_from("<H", data, optional)[0]]
+    return struct.unpack_from("<II", data, tables + 4 * 8)[1] > 0
+
+print("yes" if all(signed(path) for path in sys.argv[1:]) else "no")
+PY
+echo "Kernel signed: $(cat /usr/share/reimei/kernel-signed)"
+
 ### 18. Last look #############################################################
 # No package from another system than Fedora and the sources named in base.sh,
 # and a list of any file that names one, for the build log.

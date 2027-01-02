@@ -1,13 +1,28 @@
 #!/usr/bin/bash
-# Tells the signed-in user once per session when the NVIDIA driver has been
-# downloaded and a restart will switch to it (see reimei-graphics-match).
-flag=/var/lib/reimei/graphics-restart-needed
+# Tells the signed-in user, once per session each:
+#   - that the NVIDIA driver has been downloaded and a restart will switch to it
+#     (see reimei-graphics-match)
+#   - that Secure Boot keeps this PC from getting new versions
+#     (see reimei-secure-boot-check)
+driver=/var/lib/reimei/graphics-restart-needed
+held=/var/lib/reimei/secure-boot-holds-updates
+told_driver="" told_held=""
+
+tell() {
+    notify-send --app-name="Reimei" --icon=reimei-logo --urgency=normal --expire-time=0 "$1" "$2"
+}
+
 for _ in $(seq 1 90); do
-    if [[ -r "${flag}" ]]; then
-        notify-send --app-name="Reimei" --icon=reimei-logo --urgency=normal --expire-time=0 \
-            "Graphics driver ready" \
+    if [[ -z "${told_driver}" && -r "${driver}" ]]; then
+        tell "Graphics driver ready" \
             "Reimei downloaded the driver for this PC's graphics card. Restart the PC to start using it."
-        exit 0
+        told_driver=1
     fi
+    if [[ -z "${told_held}" && -r "${held}" ]]; then
+        tell "Updates are on hold" \
+            "New versions of Reimei do not start while Secure Boot is on, so this PC stays on the version it has. To get updates, switch Secure Boot off in the PC's firmware settings (BIOS)."
+        told_held=1
+    fi
+    [[ -n "${told_driver}" && -n "${told_held}" ]] && exit 0
     sleep 20
 done
