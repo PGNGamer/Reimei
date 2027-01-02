@@ -6,6 +6,10 @@ Reimei is built on [Bazzite](https://bazzite.gg) (Fedora). Reimei (黎明) is Ja
 
 > **Status: the images build; nothing has been booted yet.** All three images build and publish on GitHub. No PC has been started from one yet, so the boot logo, the desktop defaults, Windows program support and the setup window are still untested on real hardware. The installer ISO builds too, but has not been booted either. Test on a spare drive before installing on a PC you rely on.
 
+## The from-scratch kernel (in progress)
+
+Reimei is being rebuilt from the ground up on its own kernel, written from scratch for games. It lives in [`kernel/`](kernel/README.md) and today boots and runs a small game in an emulator; it has not run on a real PC yet and cannot run existing PC games. Until it can replace it, everything below describes the Reimei you can install today.
+
 ## What you get
 
 **From Bazzite, unchanged**

@@ -1,0 +1,15 @@
+# The kernel is built for the UEFI target (no floating point, no red zone).
+# Programs are built as plain static x86-64 ELF files with hardware floating
+# point; "linux-gnu" here only selects those code-generation settings, and
+# nothing from Linux is linked in.
+[target.x86_64-unknown-linux-gnu]
+linker = "rust-lld"
+rustflags = [
+    "-C", "linker-flavor=ld.lld",
+    "-C", "relocation-model=pie",
+    "-C", "link-arg=--pie",
+    "-C", "link-arg=-static",
+    "-C", "link-arg=--no-dynamic-linker",
+    "-C", "link-arg=-zmax-page-size=4096",
+    "-C", "link-arg=--gc-sections",
+]
