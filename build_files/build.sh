@@ -16,7 +16,8 @@ chmod 0755 \
     /usr/libexec/nokaze-first-boot-apps \
     /usr/libexec/nokaze-windows-shortcuts \
     /usr/bin/nokaze-run-exe \
-    /usr/bin/nokaze-setup
+    /usr/bin/nokaze-setup \
+    /usr/bin/reimei-task-manager
 chmod 0644 \
     /usr/lib/systemd/system/nokaze-first-boot-apps.service \
     /usr/share/applications/nokaze-*.desktop \
@@ -363,6 +364,27 @@ for entry in /usr/share/applications/*.desktop; do
         sed -i -e '/^NoDisplay=/d' -e '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' "${entry}"
     fi
 done
+
+# Reimei Task Manager is the task manager. It is in the app menu and on the
+# taskbar, and its menu entry asks for Ctrl+Shift+Esc and Meta+Esc. KDE's
+# System Monitor (hidden above, still installed) claims Meta+Esc in two files,
+# and the one in the kglobalaccel folder is read first, so the key would keep
+# opening it. Its claim is removed, and Reimei's entry is put in that folder too.
+for entry in /usr/share/applications/org.kde.plasma-systemmonitor.desktop \
+    /usr/share/kglobalaccel/org.kde.plasma-systemmonitor.desktop; do
+    [[ -f "${entry}" ]] || { echo "No ${entry} in this image"; continue; }
+    sed -i -e '/^X-KDE-Shortcuts=/d' -e '/^X-KDE-Migrate-Shortcut=/d' "${entry}"
+done
+install -Dm 0644 /usr/share/applications/reimei-task-manager.desktop /usr/share/kglobalaccel/reimei-task-manager.desktop
+# Stop the build if the Task Manager cannot read this system or its window parts are missing
+/usr/bin/reimei-task-manager --sample >/dev/null
+/usr/bin/reimei-task-manager --specs >/dev/null
+test -f /usr/share/reimei/task-manager/index.html
+ls /usr/lib64/girepository-1.0/WebKit-6.0.typelib /usr/lib64/girepository-1.0/Gtk-4.0.typelib
+if grep -rls '^X-KDE-Shortcuts=.*Meta+Esc' /usr/share/applications /usr/share/kglobalaccel | grep -v reimei-task-manager; then
+    echo "Another app still claims Meta+Esc (listed above)" >&2
+    exit 1
+fi
 
 # No welcome windows other than Reimei Setup
 rm -f /etc/xdg/autostart/org.kde.plasma-welcome.desktop
