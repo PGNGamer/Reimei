@@ -146,6 +146,11 @@ look_checks() {
     line="$(awk -F= '/^\[/ { panel = $0 } $1 == "alignment" { a[panel] = $2 } $1 == "panelLengthMode" { l[panel] = $2 } $1 == "panelOpacity" { o[panel] = $2 }
         END { for (panel in a) print a[panel] "/" l[panel] "/" o[panel] }' "${home}/.config/plasmashellrc" 2>/dev/null | sort | paste -sd ' ')"
     is "taskbar in two pieces" "${line}" "132/1/2 2/1/2"
+    # An account from before the update may have had others
+    line="$(grep -A 1 -F '[Favorites-org.reimei.start.favorites-global]' "${home}/.config/kactivitymanagerd-statsrc" 2>/dev/null | sed -n 's/^ordering=//p')"
+    if [[ "${line}" == reimei-files.desktop,* ]]; then ok "the Start menu has Reimei's apps pinned"
+    elif [[ -e /var/lib/reimei-test-hostname ]]; then note "pinned in the Start menu: ${line:-nothing}"
+    else bad "the Start menu has other apps pinned: ${line:-nothing}"; fi
     line="$(journalctl -b --no-pager -o cat "_UID=${uid}" 2>/dev/null | grep -E 'org\.reimei\.(start|corner|daybreak|keys|frame)' | sort -u | head -n 12)"
     if [[ -z "${line}" ]]; then ok "Reimei's parts of the desktop report no errors"; else bad "Reimei's parts of the desktop report:"; cut -c1-220 <<<"${line}" | sed 's/^/          /'; fi
 }
