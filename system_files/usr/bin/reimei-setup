@@ -94,6 +94,11 @@ class Actions:
             return
         if action == "ready":
             threading.Thread(target=self._send_state, daemon=True).start()
+        elif action == "setWallpaper" and message.get("id") == "Daybreak":
+            # the one that follows the time of day is a kind of wallpaper, not a picture
+            self.run(["gdbus", "call", "--session", "--dest", "org.kde.plasmashell", "--object-path", "/PlasmaShell",
+                      "--method", "org.kde.PlasmaShell.evaluateScript",
+                      "desktops().forEach(d => { d.wallpaperPlugin = 'org.reimei.daybreak'; });"])
         elif action == "setWallpaper" and wallpaper_file(message.get("id")):
             self.run(["plasma-apply-wallpaperimage", wallpaper_file(message["id"])])
         elif action == "setAccent" and message.get("color") in ACCENTS:
@@ -123,6 +128,22 @@ class Actions:
             self.emit({"type": "install", "id": app, "status": "installing"})
             ok = self.run(["flatpak", "install", "--system", "--noninteractive", "--or-update", "flathub", app])
             self.emit({"type": "install", "id": app, "status": "done" if ok else "failed"})
+
+
+def name_window(window, entry):
+    """Say which app-menu entry the window belongs to, so that the desktop shows its icon.
+
+    GTK gives the desktop the program's D-Bus name, and no entry is called that."""
+    import gi
+    window.realize()
+    try:
+        gi.require_version("GdkWayland", "4.0")
+        from gi.repository import GdkWayland
+    except (ImportError, ValueError):
+        return
+    surface = window.get_surface()
+    if isinstance(surface, GdkWayland.WaylandToplevel):
+        surface.set_application_id(entry)
 
 
 def main(argv):
@@ -188,6 +209,7 @@ def main(argv):
         window.connect("close-request", on_close)
         state.update(view=view, window=window)
         window.maximize()
+        name_window(window, "reimei-setup")
         window.present()
 
     app.connect("activate", on_activate)

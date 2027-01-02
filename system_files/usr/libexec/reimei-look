@@ -1,0 +1,41 @@
+#!/usr/bin/bash
+# Brings a new version of Reimei's look to a user's account. Plasma runs it just
+# before it starts the desktop (/etc/xdg/plasma-workspace/env/reimei-look.sh);
+# it does its work once for each version and leaves everything the user set alone.
+#
+# 1. Plasma copies the defaults of a theme into the user's folder (kdedefaults)
+#    only when the theme's name changes. Removing its note makes it copy the
+#    present ones at this sign-in.
+# 2. KWin and Reimei's window keys want some of the same keys. The system-wide
+#    settings cannot decide that (the shortcut service reads the user's file
+#    only), so it is written there, where the user has not chosen otherwise.
+#
+# The taskbar and the wallpaper follow in Plasma itself, with
+# /usr/share/reimei/update-layout.js.
+
+set -u
+
+VERSION=1
+CONFIG="${XDG_CONFIG_HOME:-${HOME}/.config}"
+STAMP="${XDG_STATE_HOME:-${HOME}/.local/state}/reimei/look"
+
+[[ "$(cat "${STAMP}" 2>/dev/null)" == "${VERSION}" ]] && exit 0
+
+rm -f "${CONFIG}/kdedefaults/package"
+
+TAB=$'\t'
+# group, name of the action, its keys in Reimei, its keys in KDE, its label
+keys() {
+    local now
+    now="$(kreadconfig6 --file "${CONFIG}/kglobalshortcutsrc" --group "$1" --key "$2" 2>/dev/null)"
+    # "keys,KDE's keys,label": only an entry that is still KDE's own is changed
+    [[ -z "${now}" || "${now}" == "$4,$4,"* ]] || return 0
+    kwriteconfig6 --file "${CONFIG}/kglobalshortcutsrc" --group "$1" --key "$2" "$3,$4,$5"
+}
+keys kwin "Window Quick Tile Top" none "Meta+Up" "Quick Tile Window to the Top"
+keys kwin "Window Quick Tile Bottom" none "Meta+Down" "Quick Tile Window to the Bottom"
+keys kwin "Walk Through Windows" "Alt+Tab" "Meta+Tab${TAB}Alt+Tab" "Walk Through Windows"
+keys kwin "Walk Through Windows (Reverse)" "Alt+Shift+Tab" "Meta+Shift+Tab${TAB}Alt+Shift+Tab" "Walk Through Windows (Reverse)"
+keys kwin "Overview" "Meta+Tab${TAB}Meta+W" "Meta+W" "Toggle Overview"
+
+mkdir -p "$(dirname "${STAMP}")" && echo "${VERSION}" >"${STAMP}"

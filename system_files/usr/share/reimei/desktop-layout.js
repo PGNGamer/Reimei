@@ -1,36 +1,24 @@
-// Reimei desktop defaults.
-// The image build appends this file to Plasma's default panel layout, so it
-// runs once for each new user when their desktop is first created. It does
-// not touch desktops that already exist.
+// A new user's wallpaper, and the Reimei logo on the app-menu button where the
+// standard panel had to be used. The image build appends this file to the panel
+// layout, so it runs once for each new user when their desktop is first created.
+// It does not touch desktops that already exist (update-layout.js does).
 
 try {
-    // Reimei wallpaper on every screen
-    const reimeiDesktops = desktops();
-    for (let i = 0; i < reimeiDesktops.length; ++i) {
-        const desktop = reimeiDesktops[i];
-        desktop.wallpaperPlugin = "org.kde.image";
-        desktop.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
-        desktop.writeConfig("Image", "file:///usr/share/wallpapers/Reimei/contents/images/3840x2160.jpg");
-        desktop.reloadConfig();
-    }
+    desktops().forEach(reimeiWallpaper);
 } catch (error) {
     print("Reimei: could not set the wallpaper: " + error);
 }
 
 try {
-    // Reimei logo on the app-menu button
-    const reimeiPanels = panels();
-    for (let i = 0; i < reimeiPanels.length; ++i) {
-        const widgets = reimeiPanels[i].widgets();
-        for (let j = 0; j < widgets.length; ++j) {
-            const widget = widgets[j];
+    panels().forEach(function (panel) {
+        panel.widgets().forEach(function (widget) {
             if (widget.type === "org.kde.plasma.kickoff" || widget.type === "org.kde.plasma.kicker") {
                 widget.currentConfigGroup = ["General"];
                 widget.writeConfig("icon", "reimei-logo");
                 widget.reloadConfig();
             }
-        }
-    }
+        });
+    });
 } catch (error) {
     print("Reimei: could not set the app-menu icon: " + error);
 }

@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Description": "Reimei's window frame: soft corners, a centred title, and three round buttons where Windows has them",
+        "EnabledByDefault": true,
+        "Name": "Reimei"
+    },
+    "org.kde.kdecoration3": {
+        "blur": false,
+        "recommendedBorderSize": "None",
+        "styles": ["shadow", "titled"]
+    }
+}

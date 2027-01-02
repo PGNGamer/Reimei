@@ -1,0 +1,14 @@
+[Wallpaper]
+defaultWallpaperTheme=Reimei
+defaultFileSuffix=.jpg
+defaultWidth=3840
+defaultHeight=2160
+
+[ContrastEffect]
+enabled=true
+contrast=0.9
+intensity=0.62
+saturation=1.7
+
+[AdaptiveTransparency]
+enabled=false

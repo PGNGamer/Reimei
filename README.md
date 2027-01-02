@@ -78,10 +78,23 @@ Not in this first version: dragging files between Files and other apps, tabs, ne
 
 ## The Reimei look
 
+The desktop works like Windows, looks calm and rounded like a Mac, and has one idea of its own: the day. The OS is named after daybreak, so the sun rises and sets on the desktop as it does outside.
+
+- **Like Windows:** the Start button and the Windows key open a Start menu with pinned apps, all apps, search and the power button. The taskbar is always there, with the running apps on it and the clock at the bottom right. Minimise, maximise and close are at the top right of every window. Windows snap to halves and quarters when dragged to an edge or with the Windows key and the arrows; Windows+D shows the desktop, Windows+M minimises everything, Windows+E opens Files, Windows+R runs a command, Windows+Tab shows all windows, and the bottom right corner of the screen clears the desktop.
+- **Like a Mac:** the taskbar is a floating glass dock in the middle, windows have round corners and centred titles, and a window slides into the dock when it is minimised.
+- **Its own:** the Daybreak landscape on the desktop, the lock screen, the sign-in screen and at the top of the Start menu, which greets the user by the time of day; the slanted horizon bar from the logo under each running app and in every built-in app icon; window buttons in the colours of a sunrise.
+
 | Part | What it is | File |
 |---|---|---|
+| Taskbar | The dock in the middle and the small tray at the right | `system_files/usr/share/reimei/taskbar.js` |
+| Start menu | Pinned apps, all apps, search, account and power | `system_files/usr/share/plasma/plasmoids/org.reimei.start/` |
+| Daybreak | The landscape at eight times of day, blended by the clock, with a sun that moves. The length of the day follows the season; it uses no location and no network. Painted by `tools/make-daybreak.py` | `system_files/usr/share/plasma/wallpapers/org.reimei.daybreak/` |
+| Window frame | Title bar, buttons, round corners and shadow, for KDE's window manager. Compiled while the image is built, because it must match that exact version | `build_files/window-frame/` |
+| Panel style | The glass of the dock, menus and pop-ups, drawn by `tools/make-theme.py`. It is blurred on a PC with a graphics driver; a virtual PC without one shows it almost solid | `system_files/usr/share/plasma/desktoptheme/reimei/` |
+| App icons | 30 icons for the built-in apps, drawn by `tools/make-icons.py`. Every other icon comes from KDE's Breeze | `system_files/usr/share/icons/reimei/` |
+| Windows keys | Up, Down, M and Shift+M with the Windows key | `system_files/usr/share/kwin/scripts/org.reimei.keys/` |
 | Boot logo | Reimei logo centred on black with a spinner below it | `system_files/usr/share/plymouth/themes/reimei/watermark.png` |
-| Wallpaper | Six wallpapers. "Reimei" (beam of light with the logo) is the default for desktop, lock screen and login screen; Dusk, Dawn, Ridge, Aurora and Halo are in the wallpaper list and in Reimei Setup | `system_files/usr/share/wallpapers/` |
+| Still wallpapers | Six pictures for anyone who prefers one: Reimei (beam of light with the logo), Dusk, Dawn, Ridge, Aurora and Halo. They are in the wallpaper list and in Reimei Setup | `system_files/usr/share/wallpapers/` |
 | Colours | "Reimei" colour scheme: KDE's Breeze Dark with deeper blue-black surfaces and the logo's blue as the accent | `system_files/usr/share/color-schemes/Reimei.colors` |
 | Font | Reimei Sans, Reimei's own typeface in the plain, rounded style of modern phone and desktop interfaces, in five weights. Used for the desktop, menus, window titles, the sign-in and lock screens, and Reimei's own screens. It has the Latin alphabet (English and the other European languages written with it); Japanese, Cyrillic and every other script come from the system's other fonts | `system_files/usr/share/fonts/reimei-sans/` |
 | App-menu button and About page | Reimei logo | `system_files/usr/share/icons/hicolor/` |
@@ -92,10 +105,13 @@ The logo is drawn by `tools/make-logo.py`: a faceted halo rising over a horizon,
 python3 tools/make-logo.py        # the logo itself (needs fonttools, cairosvg, Noto Sans CJK JP)
 python3 tools/make-branding.py    # boot logo, icons, wallpapers, colours (needs Pillow, NumPy)
 python3 tools/make-font.py        # the font (needs fonttools, skia-pathops); only after changing a letter
+python3 tools/make-theme.py       # the panel style; only after changing it
+python3 tools/make-icons.py       # the app icons; only after changing one
+python3 tools/make-daybreak.py    # the landscape; only after changing it (needs Pillow, NumPy)
 python3 tools/make-setup-page.py  # the setup and installer pages, which carry the font (needs fonttools, brotli)
 ```
 
-The desktop settings apply to new user accounts. Someone who already has an account on the PC keeps their own wallpaper, colours, font and taskbar and can pick the Reimei ones in System Settings.
+Accounts that existed before a change to the look get it at their next sign-in, once. What the user chose stays: a wallpaper they picked, a taskbar they rearranged, the apps they pinned and the keys they changed. Two files do that: `system_files/usr/libexec/reimei-look` (settings and keys; raise its `VERSION` when a default changes) and `system_files/usr/share/reimei/update-layout.js` (taskbar and wallpaper; `build.sh` installs it under a numbered name, and a new number runs it again).
 
 ## First start
 
@@ -103,7 +119,7 @@ Reimei starts the way Windows does. The installer only asks which drive to use. 
 
 ## Reimei Setup
 
-The first time a user signs in, a full-window setup page opens. It has five animated steps: welcome, a choice of six wallpapers and five accent colours, extra apps (Discord, OBS Studio, Spotify, VLC, RetroArch, Google Chrome, LibreOffice, GIMP), a short "how it works here", and a finish screen that shows the extras installing. Choices apply straight away. It can be reopened from the app menu as **Reimei Setup**, and closing it counts as done.
+The first time a user signs in, a full-window setup page opens. It has five animated steps: welcome, a choice of wallpapers (Daybreak first) and five accent colours, extra apps (Discord, OBS Studio, Spotify, VLC, RetroArch, Google Chrome, LibreOffice, GIMP), a short "how it works here", and a finish screen that shows the extras installing. Choices apply straight away. It can be reopened from the app menu as **Reimei Setup**, and closing it counts as done.
 
 | Part | File |
 |---|---|
@@ -111,7 +127,7 @@ The first time a user signs in, a full-window setup page opens. It has five anim
 | The window that shows it and carries out the choices | `system_files/usr/bin/reimei-setup` |
 | A copy that opens in any web browser, for previewing | `branding/setup/preview.html` |
 
-The page was tested in a browser, at desktop and phone width and with a stand-in for the operating system. The window program uses GTK and WebKit, which could not be run here, so it is the least proven part of this repository. To add an extra app, add it to `EXTRAS` in both the page and `reimei-setup`; the window refuses anything not on its own list.
+To add an extra app, add it to `EXTRAS` in both the page and `reimei-setup`; the window refuses anything not on its own list.
 
 Each extra app shows a plain pictogram. When the PC is online, the window looks up each app's own icon on Flathub and the page swaps it in; offline, and in the browser preview, the pictograms stay.
 
@@ -185,7 +201,8 @@ sudo bootc switch ghcr.io/pgngamer/reimei-nvidia-legacy:latest
 | The OS name or default PC name | `OS_NAME` and `OS_HOSTNAME` in `build_files/build.sh` |
 | Apps installed on first boot | `system_files/usr/share/reimei/flatpaks.list` |
 | Programs built into the system itself | add a `dnf5 install -y <package>` line to `build_files/base.sh` |
-| The logo, wallpapers or colours | `tools/make-logo.py` and `tools/make-branding.py`, then run the three scripts under "The Reimei look" |
+| The taskbar, Start menu, window frame, icons or Daybreak | the files in the table under "The Reimei look" |
+| The logo, still wallpapers or colours | `tools/make-logo.py` and `tools/make-branding.py`, then run the three scripts under "The Reimei look" |
 | Any other system file or setting | put the file under `system_files/` at the path it should have on the PC |
 | The Fedora release it is built on | `BASE_IMAGE` in `Containerfile`, and `FEDORA_VERSION` in `.github/workflows/build-disk.yml` for the installer. Raise the two together. |
 | How often PCs look for updates | `system_files/usr/lib/systemd/system/reimei-update.timer` |

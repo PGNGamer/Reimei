@@ -694,6 +694,22 @@ def clean(path):
 
 # ---- the window -------------------------------------------------------------
 
+def name_window(window, entry):
+    """Say which app-menu entry the window belongs to, so that the desktop shows its icon.
+
+    GTK gives the desktop the program's D-Bus name, and no entry is called that."""
+    import gi
+    window.realize()
+    try:
+        gi.require_version("GdkWayland", "4.0")
+        from gi.repository import GdkWayland
+    except (ImportError, ValueError):
+        return
+    surface = window.get_surface()
+    if isinstance(surface, GdkWayland.WaylandToplevel):
+        surface.set_application_id(entry)
+
+
 def main(argv):
     if "--list" in argv:
         path = clean(argv[argv.index("--list") + 1]) if len(argv) > argv.index("--list") + 1 else home()
@@ -746,6 +762,7 @@ def main(argv):
             self.window.set_icon_name("reimei-files")
             self.window.set_child(self.view)
             self.window.connect("close-request", self.on_close)
+            name_window(self.window, "reimei-files")
             self.window.present()
             shared["windows"].append(self)
 

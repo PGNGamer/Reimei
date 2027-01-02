@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <group name="General">
+    <entry name="icon" type="String">
+      <label>Picture on the button</label>
+      <default>reimei-logo</default>
+    </entry>
+    <entry name="pinned" type="StringList">
+      <label>Apps pinned for a new user, in order; ones that are not installed are left out</label>
+      <default>reimei-files.desktop,firefox.desktop,steam.desktop,org.kde.discover.desktop,systemsettings.desktop,reimei-task-manager.desktop,net.lutris.Lutris.desktop,com.heroicgameslauncher.hgl.desktop,org.kde.konsole.desktop,org.kde.kwrite.desktop,org.kde.spectacle.desktop,org.kde.kcalc.desktop,org.kde.gwenview.desktop,org.kde.okular.desktop,org.kde.haruna.desktop,org.kde.elisa.desktop,org.kde.ark.desktop,reimei-setup.desktop</default>
+    </entry>
+    <entry name="pinnedDone" type="Bool">
+      <label>The apps above were pinned once; from then on the user decides</label>
+      <default>false</default>
+    </entry>
+  </group>
+</kcfg>

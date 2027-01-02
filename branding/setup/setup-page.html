@@ -173,6 +173,8 @@ h1 em { font-style: normal; background: linear-gradient(90deg, var(--deep), var(
   transition: transform .5s var(--ease-out), border-color .3s, box-shadow .4s;
   transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
 }
+.wall.wide { grid-column: 1 / -1; }
+.wall.wide .pic { aspect-ratio: 8 / 1; }
 .wall:hover { box-shadow: 0 30px 60px -30px #000; }
 .wall[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 24px 70px -30px var(--accent); }
 .wall .pic { aspect-ratio: 16 / 9; max-width: 100%; border-radius: 10px; overflow: hidden; position: relative; background: #070b11 center / cover no-repeat; transition: transform .6s var(--ease-out); }
@@ -369,7 +371,7 @@ h1 em { font-style: normal; background: linear-gradient(90deg, var(--deep), var(
         <div class="head">
           <span class="eyebrow" data-in style="--i:0">Step 1 of 4 · Look</span>
           <h2 id="t1" data-in style="--i:1">Make it yours</h2>
-          <p class="lede" data-in style="--i:2">Pick one of six wallpapers and an accent colour. Both can be changed later in System Settings.</p>
+          <p class="lede" data-in style="--i:2">Pick a wallpaper and an accent colour. Both can be changed later in System Settings.</p>
         </div>
         <div class="walls" data-in style="--i:3">
 {{WALLS}}

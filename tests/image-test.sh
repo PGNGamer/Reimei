@@ -437,6 +437,21 @@ desktop_picture() {
     echo "::endgroup::"
 }
 
+# The desktop in use: two windows, then the Start menu, opened with the Windows key
+desktop_in_use() {
+    local name="$1" uid
+    uid="$(vm id -u "${TEST_USER}")"
+    vm "for program in 'reimei-files /home/${TEST_USER}' 'kwrite /etc/os-release'; do runuser -u ${TEST_USER} -- env XDG_RUNTIME_DIR=/run/user/${uid} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus systemd-run --user --quiet --collect \${program} || :; sleep 6; done" || :
+    sleep 6
+    screenshot "${name}-windows"
+    qemu_command "sendkey meta_l"
+    sleep 6
+    screenshot "${name}-start-menu"
+    qemu_command "sendkey esc"
+    sleep 1
+    vm "pkill -u ${TEST_USER} -f 'reimei-files|kwrite'" || :
+}
+
 trap 'stop_vm; sudo podman rm -f reimei-test-registry >/dev/null 2>&1 || :' EXIT
 
 ### A new PC ###################################################################
@@ -479,6 +494,7 @@ first_start_to_desktop() {
     sleep 8
     screenshot "3-desktop"
     desktop_picture "3-desktop-from-inside"
+    desktop_in_use "4-in-use"
 
     checks system "${GRAPHICS}"
     checks desktop "${TEST_USER}"

@@ -118,6 +118,28 @@ system_checks() {
     note "power profile: $(tuned-adm active 2>&1 | paste -sd ' ')"
 }
 
+# Reimei's own parts of the desktop: that each one is chosen, and that it works
+look_checks() {
+    local user="$1" uid="$2" home config line part
+    shift 2
+    local run=("$@")
+    home="$(getent passwd "${user}" | cut -d: -f6)"
+    config=(env "XDG_CONFIG_DIRS=${home}/.config/kdedefaults:/etc/xdg" kreadconfig6)
+    is "panel style" "$("${run[@]}" "${config[@]}" --file plasmarc --group Theme --key name 2>/dev/null)" "reimei"
+    is "app icons" "$("${run[@]}" "${config[@]}" --file kdeglobals --group Icons --key Theme 2>/dev/null)" "reimei"
+    line="$(pgrep -u "${user}" -x kwin_wayland | head -n 1)"
+    if grep -q 'org\.reimei\.frame\.so' "/proc/${line}/maps" 2>/dev/null; then ok "windows have Reimei's frame"; else bad "the window manager did not load Reimei's window frame"; fi
+    is "window keys as in Windows" "$("${run[@]}" busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting isScriptLoaded s org.reimei.keys 2>/dev/null)" "b true"
+    line="$(grep -E '^(ReimeiWindowUp|Window Quick Tile Top)=' "${home}/.config/kglobalshortcutsrc" 2>/dev/null | cut -d, -f1 | sort | paste -sd ' ')"
+    is "Windows key and Up" "${line}" "ReimeiWindowUp=Meta+Up Window Quick Tile Top=none"
+    line="$(cat "${home}/.config/plasma-org.kde.plasma.desktop-appletsrc" 2>/dev/null)"
+    for part in plugin=org.reimei.start plugin=org.reimei.corner wallpaperplugin=org.reimei.daybreak; do
+        if [[ "${line}" == *"${part}"* ]]; then ok "the desktop has ${part#*=}"; else bad "the desktop lacks ${part#*=}"; fi
+    done
+    line="$(journalctl -b --no-pager -o cat "_UID=${uid}" 2>/dev/null | grep -E 'org\.reimei\.(start|corner|daybreak|keys|frame)|reimei-look-1\.js|^Reimei: ' | sort -u | head -n 12)"
+    if [[ -z "${line}" ]]; then ok "Reimei's parts of the desktop report no errors"; else bad "Reimei's parts of the desktop report:"; cut -c1-220 <<<"${line}" | sed 's/^/          /'; fi
+}
+
 desktop_checks() {
     local user="$1" uid run line
     uid="$(id -u "${user}")"
@@ -133,6 +155,7 @@ desktop_checks() {
     is "theme" "$(cat "$(getent passwd "${user}" | cut -d: -f6)/.config/kdedefaults/package" 2>/dev/null)" "org.reimei.desktop"
     is "colours" "$("${run[@]}" env "XDG_CONFIG_DIRS=$(getent passwd "${user}" | cut -d: -f6)/.config/kdedefaults:/etc/xdg" \
         kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null)" "Reimei"
+    look_checks "${user}" "${uid}" "${run[@]}"
     line="$("${run[@]}" gio mime inode/directory 2>/dev/null | head -n 1)"
     if [[ "${line}" == *reimei-files.desktop* ]]; then ok "folders open in Reimei Files"; else bad "folders open in: ${line}"; fi
     for kind in application/x-msdownload application/vnd.microsoft.portable-executable application/x-msi; do

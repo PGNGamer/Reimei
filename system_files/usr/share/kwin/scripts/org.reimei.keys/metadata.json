@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Authors": [{"Name": "Kuraboshi"}],
+        "Description": "Windows key with the arrow keys and M, as in Windows: maximize, restore, quarter of the screen, minimize",
+        "EnabledByDefault": true,
+        "Id": "org.reimei.keys",
+        "License": "Apache-2.0",
+        "Name": "Reimei Window Keys"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

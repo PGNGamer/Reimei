@@ -10,6 +10,7 @@ Keywords=files;folders;file manager;explorer;drive;usb;trash;
 MimeType=inode/directory;
 StartupNotify=true
 StartupWMClass=org.reimei.Files
+X-KDE-Shortcuts=Meta+E
 Actions=new-window;
 
 [Desktop Action new-window]
