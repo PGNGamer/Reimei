@@ -3,6 +3,8 @@ Description=Clear away settings from the base Reimei was built on before 2027
 ConditionPathExists=!/var/lib/reimei/migrated-to-own-base
 ConditionPathExists=/run/ostree-booted
 After=local-fs.target
+# these read settings that it puts right
+Before=tuned.service tuned-ppd.service
 
 [Service]
 Type=oneshot

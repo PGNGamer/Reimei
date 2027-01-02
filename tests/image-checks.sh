@@ -55,7 +55,7 @@ system_checks() {
     check "the one-time tidy-up has run" test -e /var/lib/reimei/migrated-to-own-base
     check "no /etc/bazzite" test ! -e /etc/bazzite
     line="$(grep -rIl -i -E 'bazzite|ublue' /etc 2>/dev/null | head -n 20 | paste -sd ' ')"
-    if [[ -n "${line}" ]]; then note "files in /etc that still name them: ${line}"; else ok "no file in /etc names them"; fi
+    if [[ -n "${line}" ]]; then bad "files in /etc that still name them: ${line}"; else ok "no file in /etc names them"; fi
     line="$(find /etc/systemd -xtype l 2>/dev/null | head -n 20 | paste -sd ' ')"
     if [[ -n "${line}" ]]; then note "links in /etc/systemd that point at nothing: ${line}"; else ok "no dangling service links"; fi
 
@@ -114,6 +114,8 @@ system_checks() {
     journalctl -b --no-pager 2>/dev/null | grep 'avc:  denied' | sed -E 's/.*avc:  denied +//; s/ pid=[0-9]+//; s/ ino=[0-9]+//' | sort | uniq -c | sort -rn | head -n 12 | sed 's/^/          /'
     note "boot options: $(cat /proc/cmdline)"
     note "start-up time: $(systemd-analyze 2>/dev/null | head -n 1)"
+    systemd-analyze blame --no-pager 2>/dev/null | head -n 8 | sed 's/^/          /'
+    note "power profile: $(tuned-adm active 2>&1 | paste -sd ' ')"
 }
 
 desktop_checks() {

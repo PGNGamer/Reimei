@@ -57,6 +57,16 @@ while IFS= read -r link; do
     remove "${link}"
 done < <(find "${ROOT}/etc/systemd/system" "${ROOT}/etc/systemd/user" -xdev -type l 2>/dev/null)
 
+# The power profile in use, when it is one that only the earlier base had: its
+# ordinary namesake, or else the balanced one
+file="${ROOT}/etc/tuned/active_profile"
+if grep -qs bazzite "${file}"; then
+    profile="$(sed 's/-bazzite//g' "${file}" | head -n 1)"
+    [[ -n "${profile}" && -d "${ROOT}/usr/lib/tuned/profiles/${profile}" ]] || profile=balanced
+    echo "${profile}" > "${file}"
+    log "power profile: ${profile}"
+fi
+
 mkdir -p "${STATE}"
 
 # Lutris was part of the system and is a Flathub app now. A new PC gets it with

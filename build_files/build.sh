@@ -544,6 +544,20 @@ systemctl enable reimei-update.timer
 # The system's own update timers stay off, so there is one updater
 systemctl disable bootc-fetch-apply-updates.timer rpm-ostreed-automatic.timer 2>/dev/null || :
 
+# PCs installed before Reimei had its own base follow their update address "as the
+# signature policy says", and bootc refuses to update those while the policy's
+# general rule is to accept anything. So the general rule is to refuse, and each
+# place images can come from is named. Reimei's images are not signed yet: this
+# keeps updates coming, as in earlier versions, and does not check signatures.
+policy=/etc/containers/policy.json
+[[ -e "${policy}" ]] || policy=/usr/share/containers/policy.json
+jq '.default = [{"type": "reject"}]
+    | reduce ("docker", "docker-daemon", "docker-archive", "containers-storage", "oci", "oci-archive", "dir", "tarball", "atomic") as $from
+        (.; .transports[$from][""] = [{"type": "insecureAcceptAnything"}])' "${policy}" > /tmp/policy.json
+install -D -m 0644 /tmp/policy.json /etc/containers/policy.json
+rm -f /tmp/policy.json
+[[ "$(jq -r '.default[0].type + " " + .transports.docker[""][0].type' /etc/containers/policy.json)" == "reject insecureAcceptAnything" ]]
+
 ### 16. PCs installed before Reimei had its own base ##########################
 # Those PCs get this image as an ordinary update. reimei-migrate runs once on
 # them and clears away what the earlier base left in /etc.
