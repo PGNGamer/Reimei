@@ -30,7 +30,9 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 RUN bootc container lint
 
 # Does NVIDIA's driver build for Reimei's kernel? Uses RPM Fusion's packages and
-# Fedora's akmods tool, like the real image build. The result is thrown away.
+# Fedora's akmods tool, like the real image build (build_files/graphics.sh):
+# the install step that would compile in the background is held back, and
+# NVIDIA's open kernel module is chosen. The result is thrown away.
 FROM ${BASE_IMAGE} AS nvidia
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=tmpfs,dst=/tmp \
@@ -41,7 +43,13 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     dnf5 -y install \
         "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${fedora}.noarch.rpm" \
         "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${fedora}.noarch.rpm"; \
+    dnf5 -y install akmods; \
+    printf '#!/bin/sh\nexit 0\n' > /usr/sbin/akmods-ostree-post; \
+    echo "%_with_kmod_nvidia_open 1" > /etc/rpm/macros.reimei-nvidia; \
     dnf5 -y install --setopt=install_weak_deps=False akmod-nvidia; \
-    akmods --force --kernels "${kver}" || { find /var/cache/akmods -name '*.log' -exec tail -n 80 {} \; ; exit 1; }; \
-    rpm -q "kmod-nvidia-${kver}"; \
-    modinfo -k "${kver}" nvidia | head -n 5
+    for _ in $(seq 1 600); do pgrep -f 'akmods|akmodsbuild|rpmbuild' >/dev/null || break; sleep 2; done; \
+    akmods --force --kernels "${kver}" --kmod nvidia || { find /var/cache/akmods -name '*.log' -exec tail -n 120 {} \; ; exit 1; }; \
+    module="$(find "/usr/lib/modules/${kver}/extra" -name 'nvidia.ko*' | head -n 1)"; \
+    test -n "${module}"; \
+    modinfo -F version "${module}"; \
+    modinfo -F vermagic "${module}" | grep -F "${kver} "

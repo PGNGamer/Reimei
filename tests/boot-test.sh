@@ -31,9 +31,17 @@ if ! command -v qemu-system-x86_64 >/dev/null || ! ls /usr/share/OVMF/OVMF_CODE*
     sudo apt-get update -qq
     sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf
 fi
-OVMF_CODE="$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd 2>/dev/null | head -n 1)"
-OVMF_VARS="$(ls /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd 2>/dev/null | head -n 1)"
-test -n "${OVMF_CODE}" && test -n "${OVMF_VARS}"
+# The first of these files that exists; names differ between Ubuntu releases.
+first_file() {
+    local file
+    for file in "$@"; do
+        if [[ -f "${file}" ]]; then echo "${file}"; return 0; fi
+    done
+    echo "None of these files exist: $*" >&2
+    return 1
+}
+OVMF_CODE="$(first_file /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd)"
+OVMF_VARS="$(first_file /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd)"
 test -e /dev/kvm || { echo "This machine has no KVM; the boot test cannot run here." >&2; exit 1; }
 
 ### Install the image onto a virtual drive #####################################

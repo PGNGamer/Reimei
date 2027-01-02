@@ -140,6 +140,16 @@ jobs:
       - name: Make room on the build machine
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/share/swift
 
+      # Several GB from Fedora's server; a cut-off download is tried again
+      - name: Download Fedora's image
+        run: |
+          for attempt in 1 2 3 4 5; do
+            sudo podman pull --quiet "quay.io/fedora/fedora-kinoite:${FEDORA_VERSION}" && exit 0
+            echo "Download ${attempt} was cut off"
+            sleep $((attempt * 20))
+          done
+          exit 1
+
       # Plain Fedora with Reimei's kernel, put in by the script the image build uses
       - name: Build the test image
         run: sudo podman build --file kernel/test/Containerfile --target boot --tag localhost/reimei-kernel-test:latest .
@@ -168,6 +178,16 @@ jobs:
 
       - name: Make room on the build machine
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/share/swift
+
+      # Several GB from Fedora's server; a cut-off download is tried again
+      - name: Download Fedora's image
+        run: |
+          for attempt in 1 2 3 4 5; do
+            sudo podman pull --quiet "quay.io/fedora/fedora-kinoite:${FEDORA_VERSION}" && exit 0
+            echo "Download ${attempt} was cut off"
+            sleep $((attempt * 20))
+          done
+          exit 1
 
       - name: Build NVIDIA's driver against Reimei's kernel
         run: sudo podman build --file kernel/test/Containerfile --target nvidia .
