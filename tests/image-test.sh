@@ -560,6 +560,12 @@ VM
     fi
     echo "::endgroup::"
 
+    local digest
+    digest="$(vm bootc status --format=json 2>/dev/null | jq -r '.status.staged.image.imageDigest // empty' 2>/dev/null || :)"
+    echo "::group::Before the restart"
+    vm 'ostree admin status; systemctl status --no-pager --lines=5 ostree-finalize-staged.service ostree-finalize-staged-hold.service; df -h /boot /sysroot; grub2-editenv /boot/grub2/grubenv list; cat /boot/loader/entries/*.conf' 2>&1 | cut -c1-220 || :
+    echo "::endgroup::"
+
     echo "Restart into the new system:"
     if ! restart_vm; then
         echo "  FAIL  the PC did not come back after the update"
@@ -567,6 +573,18 @@ VM
         return 0
     fi
     echo "  ok    the PC restarted"
+    local now
+    now="$(vm bootc status --format=json 2>/dev/null | jq -r '.status.booted.image.imageDigest // empty' 2>/dev/null || :)"
+    if [[ -n "${digest}" && "${now}" == "${digest}" ]]; then
+        echo "  ok    it runs the new system"
+    else
+        echo "  FAIL  it did not start the new system (runs ${now:-?}, the update is ${digest:-?})"
+        failed=1
+        echo "::group::Why the new system did not start"
+        vm 'ostree admin status; grub2-editenv /boot/grub2/grubenv list; cat /boot/loader/entries/*.conf; journalctl --list-boots --no-pager; for n in -1 0; do echo "--- start ${n}"; journalctl -b "${n}" --no-pager -u "ostree-finalize-staged*" -u "greenboot*" -u "bootc*" -u "rpm-ostree*" | tail -n 120; done; echo "--- last lines before the restart"; journalctl -b -1 --no-pager | tail -n 150' 2>&1 | cut -c1-260 || :
+        echo "::endgroup::"
+        return 0
+    fi
     wait_for_desktop
     vm pkill -u "${TEST_USER}" -f reimei-setup || :
     sleep 5

@@ -1,0 +1,40 @@
+#!/usr/bin/bash
+# Tells the boot menu that this start went well.
+#
+# A PC installed before Reimei had its own base counts the starts after an
+# update: its boot menu goes back to the earlier system by itself when the new
+# one did not report a good start within three tries. That is a useful safety
+# net for the move to this system, and it is also why this report is needed:
+# without it the PC would return to the old system at the fourth start.
+#
+# Runs at every start, once the sign-in screen is up. If that never comes up
+# nothing is reported, and the boot menu does its job. Where nothing is being
+# counted, this does nothing.
+
+set -u
+
+ENVIRONMENT="${REIMEI_GRUBENV:-/boot/grub2/grubenv}"
+
+log() { echo "reimei-start-ok: $*"; }
+
+[[ -f "${ENVIRONMENT}" ]] || exit 0
+saved="$(grub2-editenv "${ENVIRONMENT}" list 2>/dev/null)"
+if ! grep -qE '^(boot_counter|fallback|greenboot_[a-z_]+)=' <<<"${saved}"; then
+    exit 0
+fi
+
+# For a PC without a boot partition of its own, /boot is read-only. This service
+# has its own view of the drives (PrivateMounts), so this changes it only here.
+if [[ ! -w "${ENVIRONMENT}" ]]; then
+    mount -o remount,bind,rw /boot || mount -o remount,rw /boot || {
+        log "the boot menu's notes could not be opened for writing"
+        exit 1
+    }
+fi
+
+grub2-editenv "${ENVIRONMENT}" set boot_success=1 || exit 1
+for name in $(grep -oE '^(boot_counter|fallback|greenboot_[a-z_]+)=' <<<"${saved}" | tr -d =); do
+    grub2-editenv "${ENVIRONMENT}" unset "${name}" || exit 1
+done
+log "this system started well; the boot menu keeps it"
+exit 0

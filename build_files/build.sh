@@ -550,6 +550,11 @@ systemctl disable bootc-fetch-apply-updates.timer rpm-ostreed-automatic.timer 2>
 
 systemctl enable reimei-migrate.service
 
+# Their boot menu goes back to the old system by itself unless the new one
+# reports a good start
+command -v grub2-editenv
+systemctl enable reimei-start-ok.service
+
 # A second internal drive with games on it is there from the start, in the same
 # place as in earlier versions
 systemctl enable reimei-mount-drives.service

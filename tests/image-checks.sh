@@ -170,6 +170,8 @@ moved_checks() {
     else
         note "no app was installed before the update (apps now: ${line:-none})"
     fi
+    line="$(grub2-editenv /boot/grub2/grubenv list 2>/dev/null | grep -E '^(boot_counter|fallback|greenboot_)' | paste -sd ' ')"
+    if [[ -z "${line}" ]]; then ok "the boot menu is not counting down to the earlier system"; else bad "the boot menu will go back to the earlier system: ${line}"; fi
     line="$(bootc status --format=json 2>/dev/null | jq -r '.status.rollback.image.version // empty' 2>/dev/null)"
     if [[ -n "${line}" ]]; then ok "the earlier system is kept as the way back (version ${line})"; else bad "no earlier system to go back to"; fi
     is "PC name" "$(hostname)" "$(cat /var/lib/reimei-test-hostname 2>/dev/null)"
