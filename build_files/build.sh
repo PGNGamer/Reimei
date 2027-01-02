@@ -169,6 +169,19 @@ TOOLBOX
 ### 5. Reimei desktop #########################################################
 # The pictures and colours are in system_files/usr/share (made from
 # branding/logo.png by tools/make-branding.py). This part switches them on.
+#
+# The desktop works like Windows (Start button and taskbar, tray and clock at the
+# bottom right, window buttons at the top right, snapping and the Windows keys),
+# looks as calm as a Mac (a floating glass dock, round corners, titles in the
+# middle), and has the sunrise of the logo running through it:
+#   usr/share/plasma/plasmoids/org.reimei.start       the Start button and its menu
+#   usr/share/plasma/plasmoids/org.reimei.corner      the show-desktop corner
+#   usr/share/plasma/desktoptheme/reimei              the glass (tools/make-theme.py)
+#   usr/share/plasma/wallpapers/org.reimei.daybreak   the landscape that follows the
+#                                                     time of day (tools/make-daybreak.py)
+#   usr/share/icons/reimei                            icons (tools/make-icons.py)
+#   usr/share/kwin/scripts/org.reimei.keys            Windows key with Up, Down and M
+#   build_files/window-frame                          title bars, compiled below
 
 WALLPAPER="file:///usr/share/wallpapers/Reimei/contents/images/3840x2160.jpg"
 ACCENT="2,159,219" # the blue in the middle of the Reimei logo
@@ -187,8 +200,55 @@ for config_dir in /etc/xdg /usr/share/kde-settings/kde-profile/default/xdg; do
     kwriteconfig6 --file "${config_dir}/ksplashrc" --group KSplash --key Theme "${REIMEI_LOOK}"
 done
 # Panels and menus stay dark whatever colours a user picks
-kwriteconfig6 --file /etc/xdg/plasmarc --group Theme --key name breeze-dark
-test -d /usr/share/plasma/desktoptheme/breeze-dark
+kwriteconfig6 --file /etc/xdg/plasmarc --group Theme --key name reimei
+test -f /usr/share/plasma/desktoptheme/reimei/metadata.json
+kwriteconfig6 --file /etc/xdg/kdeglobals --group Icons --key Theme reimei
+test -f /usr/share/icons/reimei/index.theme
+# Reimei's "kate" would also answer for Breeze's "kate-symbolic" (see
+# tools/make-icons.py). Link in the longer names that Breeze has itself.
+for picture in /usr/share/icons/reimei/scalable/*/*.svg; do
+    while IFS= read -r longer; do
+        link="${picture%/*}/${longer##*/}"
+        if [[ ! -e "${link}" ]]; then ln -s "${longer}" "${link}"; fi
+    done < <(find -L /usr/share/icons/breeze-dark -name "$(basename "${picture}" .svg)-*.svg" -type f | sort -t / -k 7,7nr)
+done
+test -L /usr/share/icons/reimei/scalable/apps/preferences-system-network.svg   # System Settings would show one picture for every page
+
+# Windows: Reimei's own frame, with the buttons where Windows has them. Windows
+# shrink into the dock when they are minimized, and the top left corner of the
+# screen does nothing (KDE opens an overview there, which gets in the way of games).
+bash /ctx/window-frame/install.sh
+frame_key() { kwriteconfig6 --file /etc/xdg/kwinrc --group "$1" --key "$2" "$3"; }
+frame_key org.kde.kdecoration2 library org.reimei.frame
+frame_key org.kde.kdecoration2 theme Reimei
+frame_key org.kde.kdecoration2 ButtonsOnLeft ""
+frame_key org.kde.kdecoration2 ButtonsOnRight IAX
+frame_key Plugins magiclampEnabled true
+frame_key Plugins squashEnabled false
+frame_key Plugins org.reimei.keysEnabled true
+frame_key Effect-overview BorderActivate 9   # 9: no corner
+
+# Keys as in Windows: Meta+E opens Reimei Files and Meta+R the Run box. In KDE
+# they belong to Dolphin and to screen recording (which keeps Meta+Shift+R).
+# The keys that belong to the window manager are set by /usr/libexec/reimei-look.
+for folder in /usr/share/applications /usr/share/kglobalaccel; do
+    for entry in org.kde.dolphin:'/^X-KDE-Shortcuts=Meta+E$/d' \
+        org.kde.spectacle:'s/^X-KDE-Shortcuts=Meta+Shift+R,Meta+R$/X-KDE-Shortcuts=Meta+Shift+R/' \
+        org.kde.krunner:'s/^X-KDE-Shortcuts=Alt+Space,Alt+F2,Search$/&,Meta+R/'; do
+        file="${folder}/${entry%%:*}.desktop"
+        if [[ -f "${file}" ]]; then sed -i -e "${entry#*:}" "${file}"; fi
+    done
+done
+install -Dm 0644 /usr/share/applications/reimei-files.desktop /usr/share/kglobalaccel/reimei-files.desktop
+# Stop the build if another app still asks for one of these keys, or nobody does
+for key in Meta+E Meta+R; do
+    owners="$(grep -lE "^X-KDE-Shortcuts=(.*,)?${key/+/\\+}(,|\$)" /usr/share/kglobalaccel/*.desktop | xargs -r -n 1 basename | sort -u | paste -sd ' ')"
+    echo "${key} belongs to: ${owners}"
+    case "${key}" in
+        Meta+E) [[ "${owners}" == "reimei-files.desktop" ]] ;;
+        Meta+R) [[ "${owners}" == "org.kde.krunner.desktop" ]] ;;
+    esac
+done
 
 # Colours: the Reimei scheme (deep blue-black with the logo's blue) as the
 # default for every new user. Written to each system defaults folder KDE reads.
@@ -240,11 +300,10 @@ if [[ -n "${no_font}" ]]; then
     done
 fi
 
-# Taskbar and wallpaper for new users. Plasma runs this file once when a user's
-# desktop is first created. Reimei's taskbar (usr/share/reimei/panel-layout.js:
-# a floating dock in the middle, a small tray at the right) takes the place of
-# the standard panel; the standard one is kept inside as a function and used if
-# Reimei's cannot be set up. The wallpaper part follows.
+# Taskbar and wallpaper. Plasma runs its default panel layout once when a user's
+# desktop is first created; Reimei's (usr/share/reimei/taskbar.js, a floating dock
+# in the middle and a small tray at the right) takes its place. The standard panel
+# is kept inside as a function and used if Reimei's cannot be set up.
 LAYOUT=/usr/share/plasma/layout-templates/org.kde.plasma.desktop.defaultPanel/contents/layout.js
 test -f "${LAYOUT}"
 {
@@ -252,17 +311,25 @@ test -f "${LAYOUT}"
     cat "${LAYOUT}"
     echo
     echo "}"
-    cat /usr/share/reimei/panel-layout.js
-    cat /usr/share/reimei/desktop-layout.js
+    cat /usr/share/reimei/taskbar.js /usr/share/reimei/panel-layout.js /usr/share/reimei/desktop-layout.js
 } > /tmp/reimei-layout.js
 install -m 0644 /tmp/reimei-layout.js "${LAYOUT}"
 rm -f /tmp/reimei-layout.js
+# Desktops that an earlier Reimei made: Plasma runs each file in this folder once
+# for each user. A later change to the taskbar needs a new file name here.
+PLASMA_UPDATES=/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates
+mkdir -p "${PLASMA_UPDATES}"
+cat /usr/share/reimei/taskbar.js /usr/share/reimei/update-layout.js > "${PLASMA_UPDATES}/reimei-look-1.js"
 
-# Login screen background (the lock screen is set by /etc/xdg/kscreenlockerrc)
+# Login screen background: the same landscape as the desktop and the lock screen
+# (/etc/xdg/kscreenlockerrc), with the plain picture kept for the image plugin
 LOGIN_DEFAULTS=/usr/lib/plasmalogin/defaults.conf
 if [[ -f "${LOGIN_DEFAULTS}" ]]; then
     sed -i -E "s#^(Image|PreviewImage)=.*#\\1=${WALLPAPER}#" "${LOGIN_DEFAULTS}"
+    kwriteconfig6 --file "${LOGIN_DEFAULTS}" --group Greeter --key WallpaperPluginId org.reimei.daybreak
+    chmod 0644 "${LOGIN_DEFAULTS}"
 fi
+systemctl enable reimei-sign-in-picture.service   # an owner's own picture stays
 
 # "About this System" page
 kwriteconfig6 --file /etc/xdg/kcm-about-distrorc --group General --key LogoPath /usr/share/pixmaps/reimei-logo.png
@@ -271,6 +338,7 @@ kwriteconfig6 --file /etc/xdg/kcm-about-distrorc --group General --key Name "${O
 kwriteconfig6 --file /etc/xdg/kcm-about-distrorc --group General --key Variant "by ${OS_VENDOR}"
 
 gtk-update-icon-cache -f /usr/share/icons/hicolor || :
+gtk-update-icon-cache -f /usr/share/icons/reimei || :
 
 ### 6. Boot logo ##############################################################
 # A Plymouth theme named "reimei": a copy of the standard spinner theme with

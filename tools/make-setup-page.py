@@ -58,14 +58,22 @@ def build(source, document, preview):
 
     if "{{WALLS}}" in page:
         # one card per wallpaper, with its own small picture (list written by tools/make-branding.py)
-        cards = []
-        for index, wall in enumerate(json.loads((ROOT / "branding/wallpapers.json").read_text())):
+        # after Daybreak, the one that follows the time of day (picture from tools/make-daybreak.py)
+        picture = base64.b64encode((ROOT / "branding/setup/daybreak.jpg").read_bytes()).decode()
+        cards = [
+            '          <button class="wall wide" type="button" data-wall="Daybreak" aria-pressed="true">\n'
+            f'            <span class="pic" style="background-image:url(data:image/jpeg;base64,{picture})"></span>\n'
+            '            <span class="name">Daybreak</span><span class="sub">The sun rises and sets on your desktop as it does outside</span>\n'
+            '            <span class="tick"><svg aria-hidden="true"><use href="#check"/></svg></span>\n'
+            '          </button>'
+        ]
+        for wall in json.loads((ROOT / "branding/wallpapers.json").read_text()):
             shot = ROOT / "system_files/usr/share/wallpapers" / wall["id"] / "contents/screenshot.jpg"
             picture = base64.b64encode(shot.read_bytes()).decode()
             cards.append(
-                f'          <button class="wall" type="button" data-wall="{wall["id"]}" aria-pressed="{"true" if index == 0 else "false"}">\n'
+                f'          <button class="wall" type="button" data-wall="{wall["id"]}" aria-pressed="false">\n'
                 f'            <span class="pic" style="background-image:url(data:image/jpeg;base64,{picture})"></span>\n'
-                f'            <span class="name">{wall["title"].removeprefix("Reimei ") if index else wall["title"]}</span><span class="sub">{wall["about"]}</span>\n'
+                f'            <span class="name">{wall["title"].removeprefix("Reimei ")}</span><span class="sub">{wall["about"]}</span>\n'
                 f'            <span class="tick"><svg aria-hidden="true"><use href="#check"/></svg></span>\n'
                 f'          </button>')
         page = page.replace("{{WALLS}}", "\n".join(cards))

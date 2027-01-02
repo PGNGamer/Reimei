@@ -1,0 +1,15 @@
+[Unit]
+Description=Keep the picture the owner chose for the sign-in screen
+ConditionPathExists=/etc/plasmalogin.conf
+ConditionPathExists=!/var/lib/reimei/sign-in-picture-kept
+After=local-fs.target
+Before=display-manager.service plasmalogin.service
+
+[Service]
+Type=oneshot
+StateDirectory=reimei
+ExecStart=/usr/libexec/reimei-sign-in-picture
+ExecStart=/usr/bin/touch /var/lib/reimei/sign-in-picture-kept
+
+[Install]
+WantedBy=graphical.target

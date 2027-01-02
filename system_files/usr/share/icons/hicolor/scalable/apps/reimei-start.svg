@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -23 510 510" width="1020" height="1020">
+  <!-- Start button: the Reimei small mark -->
+  <defs>
+    <linearGradient id="g" x1="-2" x2="508" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0778c0"/><stop offset=".5" stop-color="#029fdb"/><stop offset="1" stop-color="#68c8f0"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#g)" d="M40 300L40 211L167 84L345 84L472 211L472 300L432 300L432 227L329 124L183 124L80 227L80 300ZM144 300L144 254L210 188L302 188L368 254L368 300ZM32 328L496 328L474 380L10 380Z"/>
+</svg>

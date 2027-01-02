@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{"Name": "Kuraboshi"}],
+        "Category": "Windows and Tasks",
+        "Description": "A thin strip at the end of the taskbar; a click shows the desktop, another brings the windows back",
+        "Icon": "user-desktop",
+        "Id": "org.reimei.corner",
+        "License": "Apache-2.0",
+        "Name": "Show Desktop Corner"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

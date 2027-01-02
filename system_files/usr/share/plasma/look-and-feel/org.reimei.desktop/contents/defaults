@@ -5,10 +5,10 @@ widgetStyle=Breeze
 ColorScheme=Reimei
 
 [kdeglobals][Icons]
-Theme=breeze-dark
+Theme=reimei
 
 [plasmarc][Theme]
-name=breeze-dark
+name=reimei
 
 [Wallpaper]
 Image=Reimei
@@ -17,8 +17,10 @@ Image=Reimei
 cursorTheme=breeze_cursors
 
 [kwinrc][org.kde.kdecoration2]
-library=org.kde.breeze
-theme=Breeze
+library=org.reimei.frame
+theme=Reimei
+ButtonsOnLeft=
+ButtonsOnRight=IAX
 
 [ksplashrc][KSplash]
 Theme=org.reimei.desktop
