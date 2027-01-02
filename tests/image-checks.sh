@@ -90,9 +90,14 @@ system_checks() {
         case "${unit}" in
             # stopped by the test itself when it creates the account
             reimei-first-start.service | plasma-setup.service) note "${unit} failed (the test stops it)" ;;
+            # KDE's crash reporter, when nobody is signed in to show a crash to.
+            # What crashed is listed below.
+            drkonqi-coredump-processor@*.service) note "a crash could not be reported to a signed-in user" ;;
             *) bad "service failed: ${unit}"; systemctl status --no-pager --lines=12 "${unit}" 2>&1 | sed 's/^/          /' ;;
         esac
     done < <(systemctl list-units --failed --plain --no-legend 2>/dev/null | awk '{ print $1 }')
+    line="$(coredumpctl list --no-pager --no-legend 2>/dev/null | awk '{ print $(NF-1) " (" $(NF-3) ")" }' | sort | uniq -c | paste -sd ';')"
+    note "programs that crashed since start: ${line:-none}"
     line="$(journalctl -b --no-pager 2>/dev/null | grep -c 'avc:  denied' || :)"
     note "SELinux refusals since start: ${line}"
     journalctl -b --no-pager 2>/dev/null | grep 'avc:  denied' | sed -E 's/.*avc:  denied +//; s/ pid=[0-9]+//; s/ ino=[0-9]+//' | sort | uniq -c | sort -rn | head -n 12 | sed 's/^/          /'

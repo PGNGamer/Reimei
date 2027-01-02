@@ -273,6 +273,47 @@ wait_for_desktop() {
     echo "  ok    signed in; the desktop started after about ${waited} s"
     # time for the taskbar, the wallpaper and the first-sign-in window to appear
     sleep 45
+    # KDE shows a loading picture until the desktop has drawn itself. If it is
+    # still there now, a person would be looking at it instead of the desktop.
+    if vm pgrep -u "${TEST_USER}" -f ksplashqml >/dev/null 2>&1; then
+        echo "  FAIL  the loading screen is still up 45 s after the desktop started"
+        failed=1
+    fi
+}
+
+# What the signed-in session is doing, for finding out why a screen looks wrong
+session_details() {
+    echo "::group::Inside the signed-in session"
+    vm bash -s <<VM 2>&1 | cut -c1-240 || :
+echo "--- crashed programs"
+coredumpctl list --no-pager 2>&1 | tail -n 20
+coredumpctl info --no-pager 2>/dev/null | grep -E 'PID:|Signal:|Command Line:|Unit:|#[0-9]+ ' | head -n 60
+echo "--- sessions; screen in front: \$(cat /sys/class/tty/tty0/active)"
+loginctl list-sessions --no-pager
+echo "--- programs"
+ps -eo user:12,pid,ppid,stat,etimes,pcpu,args --sort=pid | grep -E '^(${TEST_USER}|plasmalogin|sddm) |cage|plasmalogin|sddm' | grep -v ' grep ' | cut -c1-200 | head -n 90
+echo "--- sign-in screen's log"
+journalctl -b --no-pager -u plasmalogin.service -u sddm.service | tail -n 40
+echo "--- the user's log"
+journalctl -b --no-pager _UID=\$(id -u ${TEST_USER}) -p notice | tail -n 120
+echo "--- the display"
+ls -l /dev/dri
+journalctl -b -k --no-pager | grep -i -E 'drm|virtio_gpu|fbcon' | tail -n 20
+VM
+    echo "::endgroup::"
+}
+
+# A picture taken by the desktop itself, next to the one from the PC's screen output
+desktop_picture() {
+    local name="$1" uid
+    uid="$(vm id -u "${TEST_USER}")"
+    vm "rm -f /tmp/desktop-picture.png; timeout 60 runuser -u ${TEST_USER} -- env XDG_RUNTIME_DIR=/run/user/${uid} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus WAYLAND_DISPLAY=wayland-0 QT_QPA_PLATFORM=wayland spectacle --background --nonotify --fullscreen --output /tmp/desktop-picture.png >/dev/null 2>&1; sleep 2; cat /tmp/desktop-picture.png" > "${WORK}/screens/${name}.png" 2>/dev/null || :
+    [[ -s "${WORK}/screens/${name}.png" ]] || { echo "  note  the desktop took no picture of itself (${name})"; return 0; }
+    echo "::group::Screen: ${name}"
+    echo "-----BEGIN SCREEN ${name}-----"
+    pngtopnm "${WORK}/screens/${name}.png" 2>/dev/null | pamscale -xsize 800 2>/dev/null | pnmtojpeg -quality 55 2>/dev/null | base64 -w 120 || :
+    echo "-----END SCREEN ${name}-----"
+    echo "::endgroup::"
 }
 
 trap 'stop_vm; sudo podman rm -f reimei-test-registry >/dev/null 2>&1 || :' EXIT
@@ -307,6 +348,7 @@ first_start_to_desktop() {
     vm pkill -u "${TEST_USER}" -f nokaze-setup || :
     sleep 8
     screenshot "3-desktop"
+    desktop_picture "3-desktop-from-inside"
 
     checks system "${GRAPHICS}"
     checks desktop "${TEST_USER}"
@@ -583,6 +625,7 @@ else
     new_pc
 fi
 
+if ((failed)) || [[ -n "${DETAILS:-}" ]]; then session_details; fi
 show_serial 60
 stop_vm
 

@@ -1,0 +1,64 @@
+---
+name: Trial of the new base (temporary)
+# Short loop while pull request 11 is being worked on. Builds the AMD/Intel image
+# once under a name no PC follows, then runs the virtual PC tests against it.
+# Removed before the pull request is merged.
+on:
+  push:
+    branches: [claude/project-thread-2hkrg3]
+    paths: ['tests/probe.env']
+env:
+  PODMAN: sudo podman
+  TRIAL: ghcr.io/pgngamer/reimei:trial-11
+concurrency:
+  group: probe
+  cancel-in-progress: true
+jobs:
+  image:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    permissions: {contents: read, packages: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build and push the trial image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          . tests/probe.env
+          [[ "${REBUILD}" == yes ]] || { echo "Using the trial image that is there"; exit 0; }
+          sudo apt-get update -qq && sudo apt-get install -y -qq just >/dev/null
+          just build reimei latest amd-intel
+          just rechunk reimei latest
+          echo "${GITHUB_TOKEN}" | sudo podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          sudo podman push localhost/reimei:latest "${TRIAL}"
+  test:
+    needs: image
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    permissions: {contents: read, packages: read}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [new, move]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Run
+        env:
+          MODE: ${{ matrix.mode }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_TEST_DIR: /var/tmp/test
+          DETAILS: "1"
+        run: |
+          set -euo pipefail
+          . tests/probe.env
+          [[ " ${MODES} " == *" ${MODE} "* ]] || { echo "not asked for"; exit 0; }
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/share/swift /usr/local/.ghcup
+          echo "${GITHUB_TOKEN}" | sudo podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          sudo podman pull -q "${TRIAL}"
+          sudo podman tag "${TRIAL}" localhost/reimei:latest
+          if [[ "${MODE}" == new ]]; then
+            tests/image-test.sh localhost/reimei:latest
+          else
+            tests/image-test.sh --from ghcr.io/pgngamer/reimei:latest localhost/reimei:latest
+          fi
