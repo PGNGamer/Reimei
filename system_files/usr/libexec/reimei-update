@@ -1,0 +1,67 @@
+#!/usr/bin/bash
+# Keeps a Reimei PC up to date without anyone pressing anything.
+# Started a few times a day by reimei-update.timer.
+#
+#   1. The system: downloads the newest Reimei image in the background. It
+#      takes over at the next restart; nothing restarts by itself, and the
+#      running system is not touched. The previous system stays on the drive
+#      and can be chosen in the start-up menu if an update ever misbehaves.
+#   2. The apps from Flathub: updated in place.
+#
+# Run it by hand:  sudo /usr/libexec/reimei-update
+# See what it did: journalctl -u reimei-update
+
+set -u
+
+log() { echo "reimei-update: $*"; }
+
+# Not over a connection marked as metered (a phone hotspot, a data plan):
+# an update can be several gigabytes. "--force" skips this check.
+if [[ "${1:-}" != "--force" ]]; then
+    metered="$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+        org.freedesktop.NetworkManager Metered 2>/dev/null | awk '{ print $2 }')"
+    if [[ "${metered}" == "1" || "${metered}" == "3" ]]; then
+        log "this connection is metered; not downloading updates over it"
+        exit 0
+    fi
+fi
+
+failed=0
+
+### The system
+status="$(bootc status --format=json 2>/dev/null)"
+booted="$(jq -r '.status.booted.image.image.image // empty' <<<"${status}" 2>/dev/null)"
+staged="$(jq -r '.status.staged.image.image.image // empty' <<<"${status}" 2>/dev/null)"
+if [[ -z "${booted}" ]]; then
+    log "cannot tell which image this PC runs; leaving the system alone"
+elif [[ -n "${staged}" && "${staged}" != "${booted}" ]]; then
+    # reimei-graphics-match has downloaded the image with another graphics
+    # driver. An update of the running image would throw that download away.
+    log "a move to ${staged} waits for a restart; system updates continue after it"
+else
+    log "checking for a newer ${booted}"
+    if bootc upgrade --quiet; then
+        now_staged="$(bootc status --format=json 2>/dev/null | jq -r '.status.staged.image.version // empty' 2>/dev/null)"
+        if [[ -n "${now_staged}" ]]; then
+            log "version ${now_staged} is downloaded and takes over at the next restart"
+        else
+            log "the system is up to date"
+        fi
+    else
+        log "the system update did not finish (no internet?); it is tried again later"
+        failed=1
+    fi
+fi
+
+### The apps
+if command -v flatpak >/dev/null 2>&1; then
+    if flatpak update --system --noninteractive --assumeyes; then
+        flatpak uninstall --system --unused --noninteractive --assumeyes >/dev/null 2>&1 || :
+        log "apps are up to date"
+    else
+        log "the app update did not finish; it is tried again later"
+        failed=1
+    fi
+fi
+
+exit "${failed}"

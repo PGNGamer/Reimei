@@ -1,0 +1,153 @@
+#!/bin/bash
+# Checks a running Reimei system from the inside. tests/image-test.sh copies
+# this into the virtual PC and runs it there as root.
+#
+#   image-checks.sh system [GRAPHICS]   the system itself (any time after start)
+#   image-checks.sh desktop USER        the signed-in desktop of USER
+#   image-checks.sh moved USER          a PC that was updated from the earlier base:
+#                                       the account, files and apps are still there
+#
+# Prints one line per check and exits 1 if any line says FAIL.
+
+set -u
+
+failed=0
+ok() { echo "  ok    $*"; }
+bad() { echo "  FAIL  $*"; failed=1; }
+note() { echo "  note  $*"; }
+# check "what it means" command...   passes when the command succeeds
+check() {
+    local label="$1"
+    shift
+    if "$@" >/dev/null 2>&1; then ok "${label}"; else bad "${label}"; fi
+}
+is() {
+    local label="$1" got="$2" want="$3"
+    if [[ "${got}" == "${want}" ]]; then ok "${label}: ${got}"; else bad "${label}: '${got}', expected '${want}'"; fi
+}
+
+system_checks() {
+    local graphics="${1:-}" name line unit
+
+    echo "The system says what it is"
+    # shellcheck disable=SC1091
+    . /usr/lib/os-release
+    is "name" "${NAME:-}" "Reimei"
+    is "id" "${ID:-}" "reimei"
+    is "related to" "${ID_LIKE:-}" "fedora"
+    is "made by" "${VENDOR_NAME:-}" "Kuraboshi"
+    note "version ${VERSION:-?}, kernel $(uname -r)"
+    note "image: $(bootc status --format=json 2>/dev/null | jq -r '.status.booted.image | "\(.image.image) version \(.version // "?")"' 2>/dev/null)"
+
+    echo "Nothing from Bazzite or Universal Blue"
+    line="$(rpm -qa | grep -i -E 'bazzite|ublue' | paste -sd ' ')"
+    is "packages named after them" "${line}" ""
+    check "no /usr/share/ublue-os" test ! -e /usr/share/ublue-os
+    # reimei-migrate clears this on a PC that had the earlier base; give it a moment
+    for _ in $(seq 1 30); do
+        [[ -e /var/lib/reimei/migrated-to-own-base ]] && break
+        sleep 2
+    done
+    check "the one-time tidy-up has run" test -e /var/lib/reimei/migrated-to-own-base
+    check "no /etc/bazzite" test ! -e /etc/bazzite
+    line="$(grep -rIl -i -E 'bazzite|ublue' /etc 2>/dev/null | head -n 20 | paste -sd ' ')"
+    if [[ -n "${line}" ]]; then note "files in /etc that still name them: ${line}"; else ok "no file in /etc names them"; fi
+    line="$(find /etc/systemd -xtype l 2>/dev/null | head -n 20 | paste -sd ' ')"
+    if [[ -n "${line}" ]]; then note "links in /etc/systemd that point at nothing: ${line}"; else ok "no dangling service links"; fi
+
+    echo "Gaming parts"
+    for name in steam gamescope mangohud gamemoderun umu-run; do
+        check "${name} is installed" command -v "${name}"
+    done
+    note "Steam package: $(rpm -q --qf '%{NAME}-%{VERSION} from %{VENDOR}' steam 2>&1)"
+    check "umu-launcher starts" umu-run --version
+    check "GE-Proton is built in" bash -c 'ls /usr/share/steam/compatibilitytools.d/GE-Proton*/proton'
+    check "ntsync is available to games" test -e /dev/ntsync
+    check "32-bit graphics libraries for older games" bash -c 'ls /usr/lib/libGL.so.1 /usr/lib/libvulkan.so.1'
+    note "video: $(rpm -q ffmpeg mesa-va-drivers-freeworld 2>&1 | paste -sd ' ')"
+    if [[ -n "${graphics}" ]]; then
+        is "graphics driver of this image" "$(cat /usr/share/reimei/graphics 2>/dev/null)" "${graphics}"
+    fi
+
+    echo "Reimei's own parts"
+    for name in firefox reimei-task-manager reimei-files nokaze-run-exe nokaze-setup cage flatpak; do
+        check "${name} is installed" command -v "${name}"
+    done
+    check "Task Manager can read this PC" reimei-task-manager --sample
+    is "system font" "$(fc-match -f '%{family[0]}' system-ui 2>/dev/null)" "Reimei Sans"
+    check "Kuraboshi logo is in the system" test -s /usr/share/reimei/kuraboshi/kuraboshi-logo-on-dark.svg
+    line="$(flatpak remotes --system --columns=name 2>/dev/null | paste -sd ' ')"
+    if [[ " ${line} " == *" flathub "* ]]; then ok "apps come from Flathub"; else bad "Flathub is not set up (sources: ${line:-none})"; fi
+
+    echo "Updates and services"
+    is "updater timer" "$(systemctl is-active reimei-update.timer 2>&1)" "active"
+    is "graphics-card check timer" "$(systemctl is-active reimei-graphics-match.timer 2>&1)" "active"
+    note "system state: $(systemctl is-system-running 2>&1)"
+    while IFS= read -r unit; do
+        [[ -n "${unit}" ]] || continue
+        case "${unit}" in
+            # stopped by the test itself when it creates the account
+            reimei-first-start.service | plasma-setup.service) note "${unit} failed (the test stops it)" ;;
+            *) bad "service failed: ${unit}"; systemctl status --no-pager --lines=12 "${unit}" 2>&1 | sed 's/^/          /' ;;
+        esac
+    done < <(systemctl list-units --failed --plain --no-legend 2>/dev/null | awk '{ print $1 }')
+    line="$(journalctl -b --no-pager 2>/dev/null | grep -c 'avc:  denied' || :)"
+    note "SELinux refusals since start: ${line}"
+    journalctl -b --no-pager 2>/dev/null | grep 'avc:  denied' | sed -E 's/.*avc:  denied +//; s/ pid=[0-9]+//; s/ ino=[0-9]+//' | sort | uniq -c | sort -rn | head -n 12 | sed 's/^/          /'
+    note "boot options: $(cat /proc/cmdline)"
+    note "start-up time: $(systemd-analyze 2>/dev/null | head -n 1)"
+}
+
+desktop_checks() {
+    local user="$1" uid run line
+    uid="$(id -u "${user}")"
+    run=(runuser -u "${user}" -- env "XDG_RUNTIME_DIR=/run/user/${uid}" "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus" "HOME=$(getent passwd "${user}" | cut -d: -f6)")
+
+    echo "The desktop of ${user}"
+    check "desktop shell is running" pgrep -u "${user}" -x plasmashell
+    check "window manager is running" pgrep -u "${user}" -f kwin_wayland
+    line="$(loginctl show-session "$(loginctl list-sessions --no-legend | awk -v u="${user}" '$3 == u { print $1; exit }')" -p Type --value 2>/dev/null)"
+    note "session type: ${line:-unknown}"
+    is "colours" "$("${run[@]}" kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null)" "Reimei"
+    line="$("${run[@]}" gio mime inode/directory 2>/dev/null | head -n 1)"
+    if [[ "${line}" == *reimei-files.desktop* ]]; then ok "folders open in Reimei Files"; else bad "folders open in: ${line}"; fi
+    for kind in application/x-msdownload application/vnd.microsoft.portable-executable application/x-msi; do
+        line="$("${run[@]}" gio mime "${kind}" 2>/dev/null | head -n 1)"
+        if [[ "${line}" == *nokaze-run-exe.desktop* ]]; then ok "${kind} opens with Run Windows Program"; else bad "${kind} opens with: ${line}"; fi
+    done
+    line="$("${run[@]}" xdg-settings get default-web-browser 2>/dev/null)"
+    is "web browser" "${line}" "firefox.desktop"
+    line="$("${run[@]}" firefox --version 2>/dev/null | head -n 1)"
+    if [[ "${line}" == *Firefox* ]]; then ok "Firefox starts: ${line}"; else bad "Firefox did not answer: ${line}"; fi
+    line="$("${run[@]}" vulkaninfo --summary 2>/dev/null | grep -m 1 -E 'deviceName' | sed 's/^ *//')"
+    note "Vulkan in this virtual PC: ${line:-not available}"
+}
+
+moved_checks() {
+    local user="$1" home line
+    home="$(getent passwd "${user}" | cut -d: -f6)"
+
+    echo "What the PC had before the update is still there"
+    check "the account ${user}" id "${user}"
+    is "a document in the home folder" "$(cat "${home}/Documents/kept.txt" 2>/dev/null)" "written before the update"
+    check "the account can still become administrator" bash -c "id -nG '${user}' | grep -qw wheel"
+    line="$(flatpak list --system --app --columns=application 2>/dev/null | paste -sd ' ')"
+    if [[ -e /var/lib/reimei-test-app ]]; then
+        if [[ " ${line} " == *" $(cat /var/lib/reimei-test-app) "* ]]; then ok "the app installed before the update: $(cat /var/lib/reimei-test-app)"; else bad "the app installed before the update is gone (apps: ${line:-none})"; fi
+    else
+        note "no app was installed before the update (apps now: ${line:-none})"
+    fi
+    line="$(bootc status --format=json 2>/dev/null | jq -r '.status.rollback.image.version // empty' 2>/dev/null)"
+    if [[ -n "${line}" ]]; then ok "the earlier system is kept as the way back (version ${line})"; else bad "no earlier system to go back to"; fi
+    is "PC name" "$(hostname)" "$(cat /var/lib/reimei-test-hostname 2>/dev/null)"
+}
+
+mode="${1:-system}"
+shift || :
+case "${mode}" in
+    system) system_checks "$@" ;;
+    desktop) desktop_checks "$@" ;;
+    moved) moved_checks "$@" ;;
+    *) echo "unknown mode ${mode}" >&2; exit 2 ;;
+esac
+exit "${failed}"

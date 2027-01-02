@@ -11,11 +11,11 @@
       "automerge": true,
       "matchUpdateTypes": ["pin", "pinDigest"]
     },
-    // This prevents the default demo image used in ublue-os/image-template
-    // from being pinned as it serves no purpose there
+    // The Fedora image Reimei is built on is named by its release number and
+    // picked up fresh by every daily build; it is not pinned to one day's copy
     {
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/ublue-os/bazzite"],
+      "matchPackageNames": ["quay.io/fedora/fedora-kinoite"],
       "pinDigests": false
     },
     {

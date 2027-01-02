@@ -1,5 +1,6 @@
 cosign.key
 _build_*
+_rechunk_*
 output
 _build-*/**
 *_chunkah_*

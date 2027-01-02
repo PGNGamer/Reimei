@@ -9,7 +9,7 @@
 #   nokaze-run-exe --sync          refresh the app menu from installed programs
 #
 # Programs run with the GE-Proton built into the OS, through umu-launcher
-# (part of Bazzite). They all share one Windows environment, kept in
+# (built into Reimei). They all share one Windows environment, kept in
 # ~/Games/nokaze-windows. Deleting that folder removes every Windows program
 # installed this way and starts fresh.
 

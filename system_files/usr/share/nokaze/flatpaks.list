@@ -1,11 +1,12 @@
 # Apps Reimei installs from Flathub the first time the PC is online.
 # One Flathub app ID per line. Lines starting with # are ignored.
-# Steam and Lutris are not here because they are already built into the OS.
+# Steam is not here because it is already built into the OS.
 
 # Game launchers and Windows game tools
 com.heroicgameslauncher.hgl
 com.usebottles.bottles
 io.itch.itch
+net.lutris.Lutris
 org.prismlauncher.PrismLauncher
 com.vysp3r.ProtonPlus
 com.github.Matoking.protontricks

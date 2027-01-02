@@ -1,0 +1,56 @@
+#!/usr/bin/bash
+# Runs once on a PC that was installed before Reimei had its own base.
+#
+# Until January 2027 Reimei was built on top of Bazzite. Such a PC receives the
+# current Reimei as an ordinary update: the system itself is replaced whole,
+# but settings that the earlier base wrote into /etc while the PC was running
+# stay behind, because an update never touches /etc files that were changed on
+# the PC. This clears those away. It removes nothing of the user's: no
+# accounts, no apps, no games, no files in home folders.
+#
+# On a PC installed from a current Reimei there is nothing to find, and the
+# script only leaves its marker.
+
+set -u
+
+STATE="${REIMEI_STATE:-/var/lib/reimei}"
+ROOT="${REIMEI_ROOT:-}"
+DONE="${STATE}/migrated-to-own-base"
+
+log() { echo "reimei-migrate: $*"; }
+
+remove() {
+    local path
+    for path in "$@"; do
+        if [[ -e "${path}" || -L "${path}" ]]; then
+            rm -rf -- "${path}" && log "removed ${path#"${ROOT}"}"
+        fi
+    done
+}
+
+# The earlier base's own notes about the PC (its hardware setup's version
+# numbers and switches)
+remove "${ROOT}/etc/bazzite"
+
+# Sign-in screen settings for its console mode, which Reimei never had
+for file in "${ROOT}"/etc/sddm.conf.d/*steamos* "${ROOT}"/etc/sddm.conf.d/*holo* "${ROOT}"/etc/sddm.conf.d/*bazzite*; do
+    remove "${file}"
+done
+
+# Services the earlier base switched on that no longer exist: only the links
+# are left, and each one is a "unit not found" line at every start
+while IFS= read -r link; do
+    unit="$(basename -- "${link}")"
+    case "${unit}" in
+        bazzite-* | ublue-* | uupd.* | brew-* | podman-auto-update.* | flatpak-nuke-fedora.* | input-remapper.* | rpm-ostreed-automatic.*) ;;
+        *) continue ;;
+    esac
+    # Leave it if the unit still exists in this system
+    [[ -e "${ROOT}/usr/lib/systemd/system/${unit}" || -e "${ROOT}/usr/lib/systemd/user/${unit}" || -e "${ROOT}/etc/systemd/system/${unit}" ]] && continue
+    remove "${link}"
+done < <(find "${ROOT}/etc/systemd/system" "${ROOT}/etc/systemd/user" -xdev -type l 2>/dev/null)
+
+mkdir -p "${STATE}"
+date -Is > "${DONE}"
+log "done"
+exit 0

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for Reimei updates a few times a day
+
+[Timer]
+OnBootSec=15min
+OnUnitInactiveSec=6h
+RandomizedDelaySec=20min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,17 @@
+[Unit]
+Description=Download Reimei system and app updates
+Wants=network-online.target
+After=network-online.target
+# Not while running on battery
+ConditionACPower=true
+# Only on an installed PC, not in the installer or a container
+ConditionPathExists=/run/ostree-booted
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/reimei-update
+# Stay out of the way of a running game
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+TimeoutStartSec=3h

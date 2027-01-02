@@ -1,61 +1,75 @@
 ---
-name: Build container image
+name: Build Reimei
+
+# Builds the three Reimei images (one per graphics driver), starts the AMD/Intel
+# one in a virtual PC and checks it, checks that a PC running the image that is
+# published today can update to the new one, and only then publishes all three.
+# If anything fails nothing is published, and installed PCs stay on the last
+# good version.
+
 on:
   pull_request:
     branches:
       - main
   schedule:
-    - cron: '05 10 * * *'  # 10:05am UTC everyday
+    - cron: '05 10 * * *'  # every day at 10:05 UTC: picks up Fedora's security updates
   push:
     branches:
       - main
     paths-ignore:   # none of these end up inside the OS image
       - '**/README.md'
+      - 'docs/**'
       - 'installer/**'
       - 'branding/**'
       - 'tools/**'
       - 'website/**'
       - '.github/workflows/build-disk.yml'
       - '.github/workflows/build-usb-creator.yml'
+      - '.github/workflows/build-kernel.yml'
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to publish under. 'latest' is what installed PCs follow; any other name publishes a trial that no PC follows."
+        required: true
+        default: latest
 
 env:
-  IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
+  PODMAN: sudo podman
+  # The tag installed PCs follow
+  RELEASE_TAG: latest
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}-${{ inputs.tag || 'latest' }}
   cancel-in-progress: true
 
 jobs:
-  build_push:
-    name: Build and push ${{ matrix.image_name }}
+  build:
+    name: ${{ matrix.image }}
     runs-on: ubuntu-26.04
+    timeout-minutes: 150
 
-    # One image per graphics family. Both get the same Reimei changes.
+    # One image per graphics family. All get the same Reimei; only the driver differs.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - image_name: reimei
-            base_image: ghcr.io/ublue-os/bazzite:stable
-          - image_name: reimei-nvidia
-            base_image: ghcr.io/ublue-os/bazzite-nvidia-open:stable
-          - image_name: reimei-nvidia-legacy
-            base_image: ghcr.io/ublue-os/bazzite-nvidia:stable
+          - image: reimei
+            graphics: amd-intel
+          - image: reimei-nvidia
+            graphics: nvidia
+          - image: reimei-nvidia-legacy
+            graphics: nvidia-legacy
 
     env:
-      IMAGE_NAME: ${{ matrix.image_name }}
-      BASE_IMAGE: ${{ matrix.base_image }}
-      HAS_SIGNING_KEY: ${{ secrets.SIGNING_SECRET != '' }}
+      IMAGE: ${{ matrix.image }}
+      GRAPHICS: ${{ matrix.graphics }}
 
     permissions:
       contents: read
       packages: write
-      id-token: write
       actions: write
 
     steps:
-      # These stage versions are pinned by https://github.com/renovatebot/renovate
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -69,121 +83,159 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/enable"
 
-      - name: Maximize build space
-        uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
+      - name: Make room on the build machine
+        run: |
+          # Tools GitHub preinstalls that this build does not use; an image build
+          # with its tests needs about 80 GB
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost /usr/share/swift /usr/local/.ghcup
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
 
       - name: Install just
-        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 #v4.0.0
-
-      - name: Check Just Syntax
-        shell: bash
         run: |
-          just check
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq just
+          just --version
 
-      - name: Image Name
-        id: image-name
+      - name: Build the image
+        run: just build "${IMAGE}" "${RELEASE_TAG}" "${GRAPHICS}"
+
+      # Splits the image into layers by content, so an update downloads only what changed
+      - name: Split into layers
         run: |
-          IMAGE_NAME=$(just image_name)
+          just rechunk "${IMAGE}" "${RELEASE_TAG}"
+          # the unsplit copy and the Fedora image it was built from are no longer needed
+          sudo podman image prune --force >/dev/null
+          sudo podman rmi quay.io/fedora/fedora-kinoite:45 quay.io/coreos/chunkah:latest >/dev/null 2>&1 || true
+          sudo podman images
+          df -h /
 
-          echo "IMAGE_NAME=${IMAGE_NAME}" >> $GITHUB_ENV
-
-      - name: Default Tag
-        id: gen-default-tag
-        run: |
-          DEFAULT_TAG=$(just generate-default-tag)
-
-          echo "DEFAULT_TAG=${DEFAULT_TAG}" >> $GITHUB_ENV
-
-      - name: Prepare environment
-        run: |
-          # Lowercase the image uri https://github.com/macbre/push-to-ghcr/issues/12
-          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> ${GITHUB_ENV}
-          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> ${GITHUB_ENV}
-
-      # This actually builds the container image
-      - name: Build Image
-        id: build-image
-        run: |
-          just build \
-            ${IMAGE_NAME} \
-            ${DEFAULT_TAG}
-
-      # https://github.com/coreos/chunkah for more info
-      - name: Rechunk with Chunkah
-        id: rechunk
-        run: |
-          just rechunk \
-            ${IMAGE_NAME} \
-            ${DEFAULT_TAG}
-
-      - name: Generate Build Tags
-        id: gen-build-tags
-        run: |
-          alias_tags="$(just generate-build-tags \
-                        ${IMAGE_NAME} \
-                        ${DEFAULT_TAG})"
-
-          echo "Tags for this Action..."
-          echo "${alias_tags}"
-          echo "alias_tags=${alias_tags}" >> $GITHUB_OUTPUT
-
-      - name: Tag Image
-        id: tag-images
+      # The rest of the checks run on the AMD/Intel image: the virtual PC has no
+      # NVIDIA card, and everything but the driver is the same in all three.
+      - name: Start it in a virtual PC (kernel check)
+        if: matrix.graphics == 'amd-intel' && hashFiles('tests/boot-test.sh') != ''
         env:
-          ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
+          BOOT_TEST_DIR: /var/tmp/test-boot
         run: |
-          just tag-images \
-            "${IMAGE_NAME}" \
-            "${DEFAULT_TAG}" \
-            "${ALIAS_TAGS}"
+          tests/boot-test.sh "localhost/${IMAGE}:${RELEASE_TAG}"
+          sudo rm -rf /var/tmp/test-boot
 
-      # These `if` statements are so that pull requests for your custom images do not make it publish any packages under your name without you knowing
-      # They also check if the runner is on the default branch so that things like the merge queue (if you enable it), are going to work
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      - name: "New PC: install, first start, sign in, check"
+        if: matrix.graphics == 'amd-intel'
+        env:
+          IMAGE_TEST_DIR: /var/tmp/test-new
+        run: |
+          tests/image-test.sh "localhost/${IMAGE}:${RELEASE_TAG}"
+          sudo rm -f /var/tmp/test-new/disk.raw
+
+      # A PC running the image that is published right now must be able to
+      # update to this one and keep its account, files and apps.
+      - name: "PC in use: update from the published image, check nothing is lost"
+        if: matrix.graphics == 'amd-intel'
+        env:
+          IMAGE_TEST_DIR: /var/tmp/test-update
+        run: |
+          published="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE}:${RELEASE_TAG}"
+          tests/image-test.sh --from "${published}" "localhost/${IMAGE}:${RELEASE_TAG}"
+          sudo rm -f /var/tmp/test-update/disk.raw
+          sudo podman rmi "${published}" >/dev/null 2>&1 || true
+
+      - name: Keep the pictures of the virtual PC's screen
+        if: always() && matrix.graphics == 'amd-intel'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          name: virtual-pc-screens
+          path: |
+            /var/tmp/test-new/screens/*.jpg
+            /var/tmp/test-update/screens/*.jpg
+          if-no-files-found: ignore
+          retention-days: 14
 
-      - name: Push To GHCR
-        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        id: push-image
+      # Not for pull requests: the image is handed to the "publish" job under a
+      # name of its own for this run. No PC follows that name.
+      - name: Hand the image to the publish step
+        if: github.event_name != 'pull_request'
         env:
-          ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euox pipefail
-          for tag in ${ALIAS_TAGS}; do
-            podman push --digestfile=/tmp/digestfile ${IMAGE_NAME}:${tag} ${IMAGE_REGISTRY}/${IMAGE_NAME}:${tag}
+          set -euo pipefail
+          registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          echo "${GITHUB_TOKEN}" | sudo podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          sudo podman push "localhost/${IMAGE}:${RELEASE_TAG}" "${registry}/${IMAGE}:build-${GITHUB_RUN_ID}"
+
+  # Runs only when all three images built and every check passed. Gives the
+  # images of this run their public names, all three together.
+  publish:
+    name: Publish
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.SIGNING_SECRET != '' }}
+      # 'latest' may only be published from main; anywhere else needs another name
+      WANTED_TAG: ${{ inputs.tag || 'latest' }}
+    steps:
+      - name: Decide the names
+        id: names
+        run: |
+          set -euo pipefail
+          tag="${WANTED_TAG}"
+          if [[ "${tag}" == "latest" && "${GITHUB_REF}" != "refs/heads/${{ github.event.repository.default_branch }}" ]]; then
+            echo "::error::'latest' is what installed PCs follow and is only published from the main branch. Give another tag."
+            exit 1
+          fi
+          [[ "${tag}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$ ]]
+          date="$(date -u +%Y%m%d)"
+          if [[ "${tag}" == "latest" ]]; then
+            echo "tags=latest ${date} ${date}-${GITHUB_SHA::7}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "tags=${tag}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Publish all three images
+        id: publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAGS: ${{ steps.names.outputs.tags }}
+        run: |
+          set -euo pipefail
+          registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
+          echo "${GITHUB_TOKEN}" | skopeo login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          : > digests.txt
+          for image in reimei reimei-nvidia reimei-nvidia-legacy; do
+            source="docker://${registry}/${image}:build-${GITHUB_RUN_ID}"
+            digest="$(skopeo inspect --format '{{ .Digest }}' "${source}")"
+            echo "${registry}/${image}@${digest}" >> digests.txt
+            for tag in ${TAGS}; do
+              skopeo copy --all --retry-times 3 "${source}" "docker://${registry}/${image}:${tag}"
+              echo "Published ${registry}/${image}:${tag} (${digest})"
+            done
           done
+          cat digests.txt
 
-          digest=$(< /tmp/digestfile)
-
-          echo "digest=${digest}" >> $GITHUB_OUTPUT
-
-      # This section is optional and only needs to be enabled if you plan on distributing
-      # your project for others to consume. You will need to create a public and private key
-      # using Cosign and save the private key as a repository secret in Github for this workflow
-      # to consume. For more details, review the image signing section of the README.
       # Signing runs only once a SIGNING_SECRET has been added to the repository (see README).
       - name: Install Cosign
+        if: env.HAS_SIGNING_KEY == 'true'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        if: env.HAS_SIGNING_KEY == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         with:
-          # be careful when upgrading major versions
           cosign-release: 'v3.1.5'
 
-      - name: Sign container image
-        id: sign-image
-        if: env.HAS_SIGNING_KEY == 'true' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      - name: Sign the images
+        if: env.HAS_SIGNING_KEY == 'true'
         env:
           COSIGN_EXPERIMENTAL: false
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
-          DIGEST: ${{ steps.push-image.outputs.digest }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # https://github.com/containers/container-libs/issues/388
-          # https://github.com/coreos/rpm-ostree/issues/5509
-          # use old bundle format, so we can use newer cosign 3.X.X instead of 2.X.X
-          cosign sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY ${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}
-
+          set -euo pipefail
+          echo "${GITHUB_TOKEN}" | cosign login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          # The older signature format: the one the tools on an installed PC read
+          while read -r image; do
+            cosign sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY "${image}"
+          done < digests.txt

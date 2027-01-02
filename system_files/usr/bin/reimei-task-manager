@@ -205,8 +205,9 @@ def specs(proc="/proc", sysfs="/sys", etc="/etc", run=subprocess.run):
     computer = " ".join(x for x in (dmi("sys_vendor"), dmi("product_name")) if x)
     board = " ".join(x for x in (dmi("board_vendor"), dmi("board_name")) if x)
     sections = [
-        ["System", [["Operating system", " ".join(x for x in (release.get("NAME", "Reimei"), release.get("VERSION", "")) if x)],
-                    ["Kernel", os.uname().release], ["PC name", os.uname().nodename]]],
+        ["System", [["Operating system", " ".join(x for x in (release.get("NAME", "Reimei"), release.get("VERSION", "")) if x)]]
+                   + ([["Made by", release["VENDOR_NAME"]]] if release.get("VENDOR_NAME") else [])
+                   + [["Kernel", os.uname().release], ["PC name", os.uname().nodename]]],
         ["Processor", [["Model", first(cpuinfo, "model name") or "Unknown"],
                        ["Cores and threads", (f"{cores} cores, " if cores else "") + f"{threads} threads"]]],
         ["Memory", [["Installed", f"{memory_bytes / 1024**3:.1f} GB"]]],
