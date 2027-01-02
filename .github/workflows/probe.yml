@@ -1,0 +1,36 @@
+---
+name: Probe the base image
+
+# Temporary, for the move to the Fedora base: prints what is inside Fedora's KDE
+# image and whether the packages Reimei wants can be installed on it. Removed
+# before the pull request is merged.
+
+on:
+  push:
+    branches:
+      - claude/project-thread-2hkrg3
+    paths:
+      - '.github/workflows/probe.yml'
+      - 'tests/probe.sh'
+
+jobs:
+  probe:
+    name: Probe
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Runner facts
+        run: |
+          df -h / /mnt 2>/dev/null || true
+          free -g
+          nproc
+          ls -l /dev/kvm || true
+          podman --version
+          id
+      - name: Probe
+        run: |
+          sudo podman pull -q quay.io/fedora/fedora-kinoite:45
+          sudo podman inspect quay.io/fedora/fedora-kinoite:45 --format '{{ json .Labels }}' | jq .
+          sudo podman images
+          sudo podman run --rm --network=host -v "${PWD}/tests/probe.sh:/probe.sh:ro" quay.io/fedora/fedora-kinoite:45 bash /probe.sh
