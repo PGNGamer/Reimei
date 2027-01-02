@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Files</title>
+<style>
+/* Reimei Files. Same colours as the Task Manager and Reimei Setup: blue-black with the logo's blue.
+   Layout: places and drives down the left, the path and tools across the top, the folder in the middle. */
+:root {
+  color-scheme: dark;
+  --ink: #070e15; --surface: #0d1822; --raised: #13222f; --line: rgba(150, 190, 230, .14);
+  --text: #eaf0f6; --muted: #8f9cac; --accent: #029fdb; --light: #68c8f0; --deep: #0778c0;
+  --warn: #f59e58; --bad: #ff7a6b;
+  --font: "Reimei Sans", "Noto Sans", system-ui, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--ink); color: var(--text); font: 14px/1.45 var(--font); display: flex; overflow: hidden; -webkit-user-select: none; user-select: none; cursor: default; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+svg.line { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* left side */
+.side { width: 232px; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 14px 10px; overflow-y: auto; border-right: 1px solid var(--line); background: var(--surface); }
+.side h2 { margin: 16px 10px 6px; font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.place { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 9px; color: var(--text); cursor: pointer; min-width: 0; }
+.place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place svg { color: var(--light); }
+.place:hover { background: rgba(104, 200, 240, .07); }
+.place[aria-current=true] { background: rgba(2, 159, 219, .2); }
+.place:focus-visible { outline: 2px solid var(--light); outline-offset: -2px; }
+.place.drop, .crumb.drop { background: rgba(2, 159, 219, .35); }
+.drive { position: relative; border-radius: 10px; }
+.drive .place { flex-wrap: wrap; row-gap: 5px; padding-right: 36px; }
+.drive .place span { flex: 1; min-width: 0; }
+.drive .meter { flex-basis: 100%; height: 4px; border-radius: 2px; background: rgba(150, 190, 230, .16); overflow: hidden; }
+.drive .meter i { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--deep), var(--light)); }
+.drive .meter i.full { background: var(--warn); }
+.drive small { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+.drive.off .place { color: var(--muted); }
+.drive .eject { all: unset; position: absolute; right: 6px; top: 5px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); cursor: pointer; }
+.drive .eject:hover { background: var(--raised); color: var(--text); }
+.drive .eject:focus-visible { outline: 2px solid var(--light); }
+
+/* top bar */
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.top { display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px; }
+.tool { all: unset; box-sizing: border-box; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; color: var(--text); cursor: pointer; flex: none; }
+.tool:hover { background: var(--raised); }
+.tool[disabled] { opacity: .35; pointer-events: none; }
+.tool:focus-visible { outline: 2px solid var(--light); }
+.tool[aria-pressed=true] { background: var(--raised); box-shadow: inset 0 -2px 0 var(--accent); }
+.path { flex: 1; min-width: 0; height: 36px; display: flex; align-items: center; gap: 2px; padding: 0 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; cursor: text; }
+.path:focus-within { border-color: var(--accent); }
+.crumbs { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 1; justify-content: flex-start; overflow: hidden; }
+.crumbs.long { justify-content: flex-end; }
+.crumb { all: unset; box-sizing: border-box; padding: 4px 8px; border-radius: 7px; white-space: nowrap; cursor: pointer; color: var(--muted); flex: none; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+.crumb:hover { background: var(--raised); color: var(--text); }
+.crumb:last-of-type { color: var(--text); font-weight: 600; }
+.crumb:focus-visible { outline: 2px solid var(--light); outline-offset: -2px; }
+.crumbs .sep { color: var(--muted); opacity: .6; flex: none; }
+.path input { all: unset; flex: 1; min-width: 0; padding: 0 6px; -webkit-user-select: text; user-select: text; }
+.path input[hidden], .crumbs[hidden] { display: none; }
+.find { width: 200px; flex: none; height: 36px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; -webkit-user-select: text; user-select: text; }
+.find:focus { outline: none; border-color: var(--accent); }
+
+.banner { display: flex; align-items: center; gap: 12px; margin: 0 14px 10px; padding: 8px 8px 8px 14px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; color: var(--muted); }
+.banner[hidden] { display: none; }
+.banner span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn { border: 1px solid var(--line); background: var(--raised); border-radius: 9px; padding: 7px 14px; white-space: nowrap; transition: background .15s; }
+.btn:hover { background: #1a2e3f; }
+.btn.main-choice { background: var(--accent); border-color: transparent; color: #03131c; font-weight: 600; }
+.btn.main-choice:hover { background: var(--light); }
+.btn.danger { border-color: rgba(255, 122, 107, .5); color: #ffd2cc; }
+.btn[disabled] { opacity: .4; pointer-events: none; }
+
+/* the folder */
+.folder { flex: 1; min-height: 0; overflow: auto; position: relative; padding: 4px 14px 14px; outline: none; }
+.heads { display: none; }
+.items { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 4px; }
+.item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px 8px; border-radius: 10px; border: 1px solid transparent; min-width: 0; }
+.item:hover { background: rgba(104, 200, 240, .06); }
+.item[aria-selected=true] { background: rgba(2, 159, 219, .2); border-color: rgba(104, 200, 240, .3); }
+.item.focus { outline: 2px solid var(--light); outline-offset: -2px; }
+.folder:not(:focus) .item.focus { outline-color: transparent; }
+.item.cut { opacity: .45; }
+.item.drop { background: rgba(2, 159, 219, .35); }
+.item .pic { width: 64px; height: 64px; display: grid; place-items: center; flex: none; pointer-events: none; }
+.item .pic svg { width: 56px; height: 56px; }
+.item .pic img { max-width: 64px; max-height: 64px; border-radius: 5px; box-shadow: 0 0 0 1px var(--line); }
+.item .name { max-width: 100%; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; pointer-events: none; }
+.item .name small { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item .when, .item .kind, .item .size { display: none; }
+.item .arrow { position: absolute; left: calc(50% + 10px); top: 52px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); color: var(--light); display: grid; place-items: center; }
+.item .arrow svg { width: 12px; height: 12px; }
+
+.list .heads { display: grid; grid-template-columns: minmax(0, 1fr) 170px 180px 96px; position: sticky; top: -4px; z-index: 2; background: var(--ink); padding: 0 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.heads button { all: unset; box-sizing: border-box; padding: 8px 8px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); cursor: pointer; }
+.heads button:first-child { padding-left: 46px; }
+.heads button:last-child { text-align: right; }
+.heads button[aria-sort]::after { content: " ▴"; color: var(--light); }
+.heads button[aria-sort=descending]::after { content: " ▾"; }
+.heads button:focus-visible { outline: 2px solid var(--light); outline-offset: -2px; }
+.list .items { display: block; }
+.list .item { display: grid; grid-template-columns: 30px minmax(0, 1fr) 170px 180px 96px; align-items: center; gap: 0; padding: 0 8px; height: 36px; border-radius: 8px; font-variant-numeric: tabular-nums; }
+.list .item .pic { width: 26px; height: 26px; }
+.list .item .pic svg { width: 26px; height: 26px; }
+.list .item .pic img { max-width: 26px; max-height: 26px; border-radius: 3px; }
+.list .item .name { display: block; text-align: left; white-space: nowrap; text-overflow: ellipsis; padding: 0 8px; }
+.list .item .name small { display: inline; margin-left: 10px; }
+.list .item .when, .list .item .kind, .list .item .size { display: block; color: var(--muted); padding: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.list .item .size { text-align: right; }
+.list .item .arrow { left: 24px; top: 18px; width: 14px; height: 14px; }
+.list .item .arrow svg { width: 10px; height: 10px; }
+.empty { padding: 64px 20px; text-align: center; color: var(--muted); }
+.empty[hidden] { display: none; }
+.band { position: absolute; border: 1px solid var(--light); background: rgba(2, 159, 219, .16); border-radius: 3px; pointer-events: none; z-index: 3; }
+
+.foot { display: flex; gap: 14px; padding: 8px 16px 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.foot .status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* menus, questions and notes */
+.menu { position: fixed; z-index: 20; min-width: 210px; max-width: 320px; padding: 6px; background: #142434; border: 1px solid rgba(150, 190, 230, .22); border-radius: 12px; box-shadow: 0 18px 50px rgba(0, 0, 0, .55); }
+.menu[hidden] { display: none; }
+.menu button { all: unset; box-sizing: border-box; display: flex; justify-content: space-between; gap: 18px; width: 100%; padding: 7px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.menu button:hover, .menu button:focus-visible { background: rgba(2, 159, 219, .28); }
+.menu button.danger { color: #ffb4aa; }
+.menu button kbd { font: inherit; font-size: 12px; color: var(--muted); }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 6px; }
+.shade { position: fixed; inset: 0; z-index: 30; background: rgba(3, 8, 13, .6); display: grid; place-items: center; padding: 20px; }
+.shade[hidden] { display: none; }
+.box { width: min(460px, 100%); max-height: 100%; overflow: auto; background: var(--raised); border: 1px solid rgba(150, 190, 230, .22); border-radius: 16px; padding: 22px; box-shadow: 0 24px 70px rgba(0, 0, 0, .6); }
+.box h1 { margin: 0 0 8px; font-size: 17px; font-weight: 650; overflow-wrap: anywhere; }
+.box p { margin: 0 0 14px; color: var(--muted); overflow-wrap: anywhere; }
+.box input[type=text] { width: 100%; background: var(--ink); border: 1px solid var(--line); border-radius: 9px; padding: 9px 12px; margin-bottom: 6px; -webkit-user-select: text; user-select: text; }
+.box input[type=text]:focus { outline: none; border-color: var(--accent); }
+.box .problem { color: var(--bad); min-height: 1.45em; font-size: 13px; margin-bottom: 8px; }
+.box .choices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.box dl { margin: 0 0 12px; display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; -webkit-user-select: text; user-select: text; }
+.box dt { color: var(--muted); }
+.box dd { margin: 0; overflow-wrap: anywhere; }
+.box label.tick { display: flex; gap: 10px; align-items: center; margin: 4px 0 12px; cursor: pointer; }
+.box label.tick input { accent-color: var(--accent); width: 16px; height: 16px; }
+.box .apps { max-height: 300px; overflow: auto; margin: 0 -8px 10px; }
+.box .apps button { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+.box .apps button:hover, .box .apps button:focus-visible { background: rgba(2, 159, 219, .28); }
+.box .apps h3 { margin: 10px 12px 4px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.notes { position: fixed; right: 16px; bottom: 44px; z-index: 25; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100% - 32px)); }
+.note { background: #142434; border: 1px solid rgba(150, 190, 230, .22); border-radius: 12px; padding: 12px 14px; box-shadow: 0 14px 40px rgba(0, 0, 0, .5); }
+.note.bad { border-color: rgba(255, 122, 107, .5); }
+.note .row { display: flex; gap: 10px; align-items: center; }
+.note .row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.note progress { display: block; width: 100%; height: 5px; margin-top: 9px; accent-color: var(--accent); }
+.note button { all: unset; padding: 3px 9px; border-radius: 7px; cursor: pointer; color: var(--light); }
+.note button:hover { background: var(--raised); }
+@media (max-width: 760px) { .side { width: 64px; } .side h2, .place span, .drive small, .drive .meter, .drive .eject { display: none; } .drive .place { padding-right: 10px; } .find { width: 120px; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="g-front" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#29b3e8"/><stop offset="1" stop-color="#0a84c9"/></linearGradient>
+    <!-- lines for buttons, 24 x 24 -->
+    <symbol id="l-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="l-forward" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="l-up" viewBox="0 0 24 24"><path d="M5 12l7-7 7 7M12 5v15"/></symbol>
+    <symbol id="l-grid" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
+    <symbol id="l-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="l-new" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM12 11v5M9.5 13.5h5"/></symbol>
+    <symbol id="l-more" viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/></symbol>
+    <symbol id="l-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="l-documents" viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></symbol>
+    <symbol id="l-downloads" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="l-music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"/></symbol>
+    <symbol id="l-pictures" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9h.01"/></symbol>
+    <symbol id="l-videos" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM10 9v6l5-3z"/></symbol>
+    <symbol id="l-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+    <symbol id="l-drive" viewBox="0 0 24 24"><path d="M5 5h14l2 9v5H3v-5zM3 14h18M17 16.5h.01"/></symbol>
+    <symbol id="l-usb" viewBox="0 0 24 24"><path d="M8 9h8v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1zM10 9V3h4v6M11.5 5.5h1"/></symbol>
+    <symbol id="l-eject" viewBox="0 0 24 24"><path d="M12 5l7 9H5zM5 18h14"/></symbol>
+    <symbol id="l-link" viewBox="0 0 24 24"><path d="M8 16L16 8M10 8h6v6" stroke-width="2.6"/></symbol>
+    <!-- pictures for files, 48 x 48 -->
+    <symbol id="p-folder" viewBox="0 0 48 48"><path d="M4 13a4 4 0 0 1 4-4h10.3a3 3 0 0 1 2.2 1l3 3.5H40a4 4 0 0 1 4 4V21H4z" fill="#0768a8"/><path d="M4 19a3 3 0 0 1 3-3h34a3 3 0 0 1 3 3v17a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z" fill="url(#g-front)"/><path d="M7 16.7h34" stroke="#9adcf7" stroke-opacity=".7" stroke-width="1.2" fill="none"/></symbol>
+    <symbol id="p-sheet" viewBox="0 0 48 48"><path d="M12 4h17.5L39 13.5V40a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z" fill="#1a2d3f" stroke="#5f7c97" stroke-opacity=".7" stroke-width="1.2"/><path d="M29.5 4v6.5a3 3 0 0 0 3 3H39" fill="none" stroke="#5f7c97" stroke-opacity=".7" stroke-width="1.2"/></symbol>
+    <symbol id="k-image" viewBox="0 0 48 48"><path d="M13 36l7-9 4.5 5.5 3-3.5L34 36z" fill="currentColor"/><circle cx="29.5" cy="23" r="2.6" fill="currentColor"/></symbol>
+    <symbol id="k-video" viewBox="0 0 48 48"><path d="M19 21.5v14l12-7z" fill="currentColor"/></symbol>
+    <symbol id="k-audio" viewBox="0 0 48 48"><path d="M21 33V21.5l9-2V31" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><circle cx="18.6" cy="33" r="2.8" fill="currentColor"/><circle cx="27.6" cy="31" r="2.8" fill="currentColor"/></symbol>
+    <symbol id="k-archive" viewBox="0 0 48 48"><path d="M21 17h3v3h-3zM24 20h3v3h-3zM21 23h3v3h-3zM24 26h3v3h-3zM21 29h6v7h-6z" fill="currentColor"/></symbol>
+    <symbol id="k-doc" viewBox="0 0 48 48"><path d="M15 22h17M15 27h17M15 32h11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="k-windows" viewBox="0 0 48 48"><path d="M15 20.5h7.5V28H15zM24.5 20.5H32V28h-7.5zM15 30h7.5v7.5H15zM24.5 30H32v7.5h-7.5z" fill="currentColor"/></symbol>
+    <symbol id="k-app" viewBox="0 0 48 48"><path d="M15 23l5.5 5-5.5 5M23.5 34H32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="k-code" viewBox="0 0 48 48"><path d="M20 22l-5.5 6 5.5 6M27 22l5.5 6-5.5 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="k-disc" viewBox="0 0 48 48"><circle cx="23.5" cy="28" r="8.5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="23.5" cy="28" r="2.4" fill="currentColor"/></symbol>
+    <symbol id="k-font" viewBox="0 0 48 48"><path d="M15 36l5.5-15h1L27 36M17 31.5h8M33 36v-6.5a3 3 0 0 0-6 0M33 33a3 3 0 1 1-6 .4" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </defs>
+</svg>
+
+<aside class="side" aria-label="Places and drives">
+  <nav id="places"></nav>
+  <h2>Drives</h2>
+  <div id="drives"></div>
+</aside>
+
+<div class="main">
+  <header class="top">
+    <button type="button" class="tool" id="back" title="Back (Alt+Left)" aria-label="Back" disabled><svg class="line"><use href="#l-back"/></svg></button>
+    <button type="button" class="tool" id="forward" title="Forward (Alt+Right)" aria-label="Forward" disabled><svg class="line"><use href="#l-forward"/></svg></button>
+    <button type="button" class="tool" id="up" title="Up one folder (Alt+Up)" aria-label="Up one folder"><svg class="line"><use href="#l-up"/></svg></button>
+    <div class="path" id="path" title="Click to type a path (Ctrl+L)">
+      <div class="crumbs" id="crumbs"></div>
+      <input type="text" id="path-input" aria-label="Folder path" spellcheck="false" hidden>
+    </div>
+    <input type="search" class="find" id="find" placeholder="Search this folder" aria-label="Search this folder" spellcheck="false">
+    <button type="button" class="tool" id="new-folder" title="New folder (Ctrl+Shift+N)" aria-label="New folder"><svg class="line"><use href="#l-new"/></svg></button>
+    <button type="button" class="tool" id="view" title="Switch between icons and a list" aria-label="Show as a list" aria-pressed="false"><svg class="line"><use href="#l-list"/></svg></button>
+    <button type="button" class="tool" id="more" title="More" aria-label="More" aria-haspopup="menu"><svg class="line"><use href="#l-more"/></svg></button>
+  </header>
+  <div class="banner" id="banner" hidden><span id="banner-text"></span><button type="button" class="btn" id="banner-do"></button></div>
+  <section class="folder" id="folder" tabindex="0" aria-label="Folder contents">
+    <div class="heads" id="heads">
+      <button type="button" data-key="name">Name</button><button type="button" data-key="m">Changed</button><button type="button" data-key="kind">Kind</button><button type="button" data-key="s">Size</button>
+    </div>
+    <div class="items" id="items" role="listbox" aria-multiselectable="true"></div>
+    <div class="empty" id="empty" hidden></div>
+  </section>
+  <footer class="foot"><div class="status" id="status" role="status"> </div><div id="free"></div></footer>
+</div>
+
+<div class="menu" id="menu" role="menu" hidden></div>
+<div class="shade" id="shade" hidden><div class="box" id="box" role="dialog" aria-modal="true"></div></div>
+<div class="notes" id="notes" aria-live="polite"></div>
+
+<script>
+// The window (reimei-files) does the work: the page asks with call("list", ...) and gets an answer.
+// Opened in a browser instead, the page shows example folders so the design can be seen.
+const host = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.reimei;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const TRASH = "trash:";
+const PAGE_STEP = 600;
+
+let homePath = "/", places = [], drives = [], settings = { view: "grid", sort: "name", down: false, hidden: false };
+let here = "", items = [], shown = [], writable = true, loading = 0;
+let selected = new Set(), focusAt = -1, anchorAt = -1, rendered = 0;
+let past = [], future = [], deep = null, cutPaths = new Set(), dragging = null, thumbs = new Map();
+
+// ---- talking to the window ----
+let nextCall = 1;
+const waiting = new Map();
+function call(action, data) {
+  const id = nextCall++;
+  return new Promise(resolve => {
+    waiting.set(id, resolve);
+    if (host) host.postMessage(JSON.stringify({ ...data, id, action }));
+    else setTimeout(() => receive("reply", { id, data: demo(action, data || {}) }), 20);
+  });
+}
+function tell(action, data) { if (host) host.postMessage(JSON.stringify({ ...data, action })); else demo(action, data || {}); }
+
+// ---- names, kinds, sizes ----
+const KINDS = {
+  image: ["image", "png jpg jpeg gif bmp webp svg ico tif tiff avif heic jxl xcf psd kra"],
+  video: ["video", "mp4 mkv webm avi mov wmv flv m4v mpg mpeg ts"],
+  audio: ["sound", "mp3 flac ogg opus wav m4a aac wma mid midi"],
+  archive: ["archive", "zip tar gz tgz xz txz bz2 tbz2 zst 7z rar cab pak"],
+  doc: ["document", "txt md pdf doc docx odt rtf xls xlsx ods csv ppt pptx odp epub log nfo"],
+  windows: ["Windows program", "exe msi bat cmd lnk dll"],
+  app: ["program", "appimage sh run x86_64 desktop flatpakref rpm deb jar"],
+  code: ["code", "py js ts html css json xml yaml yml toml ini cfg conf c h cpp hpp rs go java lua cs php rb sql"],
+  disc: ["disc image", "iso img bin cue chd gdi nsp xci wbfs rvz gcm"],
+  font: ["font", "ttf otf woff woff2"],
+};
+const KIND_OF = {}, COLOUR = { image: "#7ad3a0", video: "#c79bf2", audio: "#f59e58", archive: "#e8c15a", doc: "#9cc3ee", windows: "#68c8f0", app: "#7ad3a0", code: "#aab8c8", disc: "#c79bf2", font: "#9cc3ee" };
+for (const [kind, [, list]] of Object.entries(KINDS)) for (const ext of list.split(" ")) KIND_OF[ext] = KIND_OF[ext] || kind;
+const extension = name => { const dot = name.lastIndexOf("."); return dot > 0 ? name.slice(dot + 1).toLowerCase() : ""; };
+function kindOf(item) {
+  if (item.d) return { kind: "folder", label: "Folder" };
+  const ext = extension(item.n), kind = KIND_OF[ext];
+  if (ext === "appimage") return { kind: "app", label: "AppImage program" };
+  if (!kind) return { kind: "file", label: ext && ext.length < 8 ? ext.toUpperCase() + " file" : item.x ? "Program" : "File" };
+  return { kind, label: ext.toUpperCase() + " " + KINDS[kind][0] };
+}
+const size = b => b >= 1e12 ? (b / 1e12).toFixed(2) + " TB" : b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : b >= 1e3 ? Math.round(b / 1e3) + " KB" : b + " bytes";
+function when(seconds) {
+  if (!seconds) return "";
+  const date = new Date(seconds * 1000), now = new Date(), clock = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(date.getFullYear(), date.getMonth(), date.getDate())) / 864e5);
+  if (days === 0) return "Today, " + clock;
+  if (days === 1) return "Yesterday, " + clock;
+  return date.toLocaleDateString([], date.getFullYear() === now.getFullYear() ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" }) + (days < 300 ? ", " + clock : "");
+}
+const join = (folder, name) => (folder.endsWith("/") ? folder : folder + "/") + name;
+const parentOf = path => path.replace(/\/+$/, "").replace(/\/[^/]*$/, "") || "/";
+const baseOf = path => path.replace(/\/+$/, "").split("/").pop();
+const pathOf = item => item.key || item.p || join(here, item.n);
+const plural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
+const inTrash = () => here === TRASH;
+
+// ---- drawing the folder ----
+function picture(item) {
+  const path = pathOf(item), thumb = thumbs.get(path);
+  const link = item.l ? `<i class="arrow"><svg class="line"><use href="#l-link"/></svg></i>` : "";
+  if (thumb) return `<span class="pic"><img src="${esc(thumb)}" alt="" draggable="false"></span>${link}`;
+  const { kind } = kindOf(item);
+  if (kind === "folder") return `<span class="pic"><svg viewBox="0 0 48 48"><use href="#p-folder"/></svg></span>${link}`;
+  const glyph = kind === "file" ? "" : `<use href="#k-${kind}" style="color:${COLOUR[kind]}"/>`;
+  return `<span class="pic"><svg viewBox="0 0 48 48"><use href="#p-sheet"/>${glyph}</svg></span>${link}`;
+}
+function itemHtml(item, index) {
+  const path = pathOf(item);
+  const extra = deep ? `<small>${esc(placeName(parentOf(item.p)))}</small>` : inTrash() && item.from ? `<small>${esc(placeName(parentOf(item.from)))}</small>` : "";
+  return `<div class="item${item.d ? " is-folder" : ""}${cutPaths.has(path) ? " cut" : ""}${index === focusAt ? " focus" : ""}" role="option" data-i="${index}" draggable="true" aria-selected="${selected.has(path)}" title="${esc(item.n)}">` +
+    picture(item) + `<span class="name">${esc(item.n)}${extra}</span>` +
+    `<span class="when">${esc(when(item.m))}</span><span class="kind">${esc(item.broken ? "Broken link" : kindOf(item).label)}</span><span class="size">${item.d ? "" : esc(size(item.s || 0))}</span></div>`;
+}
+function placeName(path) {
+  if (path === homePath) return "Home";
+  if (path.startsWith(homePath + "/")) return path.slice(homePath.length + 1);
+  return path;
+}
+// "file 2" before "file 10", and capital letters mixed in with small ones
+let names;
+try { names = new Intl.Collator([navigator.language, "en"], { numeric: true, sensitivity: "base" }); } catch (e) { names = new Intl.Collator("en", { numeric: true, sensitivity: "base" }); }
+const byName = (a, b) => names.compare(a.toLowerCase(), b.toLowerCase()) || (a < b ? -1 : a > b ? 1 : 0);
+function sortItems(list) {
+  const key = settings.sort, flip = settings.down ? -1 : 1;
+  return list.sort((a, b) => {
+    if (!!a.d !== !!b.d) return a.d ? -1 : 1;
+    let d = 0;
+    if (key === "m") d = (a.m || 0) - (b.m || 0);
+    else if (key === "s") d = (a.s || 0) - (b.s || 0);
+    else if (key === "kind") d = kindOf(a).label.localeCompare(kindOf(b).label);
+    return (d * flip) || byName(a.n, b.n) * (key === "name" ? flip : 1);
+  });
+}
+function show() {
+  const find = $("find").value.trim().toLowerCase();
+  let list = deep ? deep.items.slice() : items.filter(i => (settings.hidden || inTrash() || !i.n.startsWith(".")) && (!find || i.n.toLowerCase().includes(find)));
+  shown = sortItems(list);
+  const alive = new Set(shown.map(pathOf));
+  selected = new Set([...selected].filter(p => alive.has(p)));
+  if (focusAt >= shown.length) focusAt = shown.length - 1;
+  rendered = Math.min(shown.length, Math.max(PAGE_STEP, focusAt + 50));
+  $("items").innerHTML = shown.slice(0, rendered).map(itemHtml).join("");
+  $("empty").hidden = shown.length > 0;
+  $("empty").textContent = loading ? "" : deep ? (deep.busy ? "Searching…" : "Nothing matches.") : find ? "Nothing in this folder matches. Press Enter to search the folders inside it too." : inTrash() ? "The Trash is empty." : "This folder is empty.";
+  $("folder").className = "folder " + settings.view;
+  $("view").setAttribute("aria-pressed", String(settings.view === "list"));
+  document.querySelectorAll("#heads button").forEach(b => { if (b.dataset.key === settings.sort) b.setAttribute("aria-sort", settings.down ? "descending" : "ascending"); else b.removeAttribute("aria-sort"); });
+  showBanner(); showStatus(); askThumbs();
+}
+function more() {
+  if (rendered >= shown.length) return;
+  const from = rendered;
+  rendered = Math.min(shown.length, rendered + PAGE_STEP);
+  $("items").insertAdjacentHTML("beforeend", shown.slice(from, rendered).map((item, i) => itemHtml(item, from + i)).join(""));
+}
+$("folder").addEventListener("scroll", () => { const f = $("folder"); if (f.scrollTop + f.clientHeight > f.scrollHeight - 600) more(); });
+const element = index => $("items").children[index];
+function paintSelection() {
+  for (const el of $("items").children) {
+    const i = +el.dataset.i, on = selected.has(pathOf(shown[i]));
+    if (el.getAttribute("aria-selected") !== String(on)) el.setAttribute("aria-selected", String(on));
+    el.classList.toggle("focus", i === focusAt);
+  }
+  showStatus();
+}
+function showStatus() {
+  const chosen = shown.filter(i => selected.has(pathOf(i)));
+  let text;
+  if (chosen.length) {
+    const files = chosen.filter(i => !i.d), bytes = files.reduce((a, i) => a + (i.s || 0), 0);
+    text = chosen.length === 1 ? chosen[0].n + (chosen[0].d ? "" : " · " + size(bytes)) : chosen.length + " selected" + (files.length ? " · " + size(bytes) : "");
+  } else text = deep ? plural(shown.length, "match", "matches") + (deep.busy ? ", still searching…" : deep.capped ? " (the first 1,000)" : "") : plural(shown.length, "item");
+  $("status").textContent = text;
+}
+function showBanner() {
+  const find = $("find").value.trim();
+  let text = "", label = "";
+  if (inTrash()) { text = "Things stay in the Trash until you empty it."; label = items.length ? "Empty Trash" : ""; }
+  else if (deep) { text = "Matches for “" + deep.text + "” in " + placeName(here) + " and the folders inside it"; label = "Done"; }
+  else if (find) { text = "Matches in this folder only"; label = "Search inside folders too"; }
+  $("banner").hidden = !text; $("banner-text").textContent = text; $("banner-do").textContent = label; $("banner-do").hidden = !label;
+}
+function askThumbs() {
+  const wanted = shown.slice(0, rendered).filter(i => !i.d && KIND_OF[extension(i.n)] === "image" && !thumbs.has(pathOf(i)) && !inTrash()).map(pathOf);
+  if (wanted.length) tell("thumbs", { paths: wanted.slice(0, 400) });
+}
+
+// ---- going places ----
+async function go(path, how) {
+  how = how || {};
+  const ticket = ++loading;
+  const answer = await call("list", { path });
+  if (ticket !== loading) return;
+  loading = 0;
+  if (answer.error) { note(answer.error, { bad: true, title: "Could not open " + (baseOf(path) || path) }); if (!here) return go(homePath); return; }
+  if (how.push !== false && here && here !== answer.path) { past.push(here); future = []; }
+  const keep = how.keep && here === answer.path, scroll = $("folder").scrollTop, focusPath = keep && shown[focusAt] ? pathOf(shown[focusAt]) : null;
+  here = answer.path; items = answer.items; writable = answer.writable;
+  if (!keep) { selected = new Set(); focusAt = -1; anchorAt = -1; $("find").value = ""; stopDeep(); }
+  if (how.select) selected = new Set([].concat(how.select).map(n => join(here, n)));
+  show();
+  if (how.select) { focusAt = shown.findIndex(i => selected.has(pathOf(i))); anchorAt = focusAt; if (focusAt >= rendered) show(); paintSelection(); reveal(focusAt); }
+  else if (keep) { focusAt = focusPath ? shown.findIndex(i => pathOf(i) === focusPath) : -1; paintSelection(); $("folder").scrollTop = scroll; }
+  else $("folder").scrollTop = 0;
+  $("free").textContent = answer.total ? size(answer.free) + " free" : "";
+  showPath(); showSide();
+  $("back").disabled = !past.length; $("forward").disabled = !future.length; $("up").disabled = here === "/" || inTrash();
+  $("new-folder").disabled = !writable || inTrash();
+  $("find").placeholder = inTrash() ? "Search the Trash" : "Search this folder";
+}
+const reload = select => go(here, { push: false, keep: true, select });
+function back() { if (past.length) { future.push(here); go(past.pop(), { push: false }); } }
+function forward() { if (future.length) { past.push(here); go(future.pop(), { push: false }); } }
+function up() { if (here !== "/" && !inTrash()) go(parentOf(here), { select: baseOf(here) }); }
+function reveal(index) { const el = element(index); if (el) el.scrollIntoView({ block: "nearest" }); }
+
+function rootOf(path) {
+  if (path === TRASH) return { name: "Trash", path: TRASH };
+  let best = { name: drives[0] ? drives[0].name : "This PC", path: "/" };
+  const under = (p, base) => p === base || p.startsWith(base.endsWith("/") ? base : base + "/");
+  if (under(path, homePath)) best = { name: "Home", path: homePath };
+  for (const d of drives) if (d.path && d.path !== "/" && under(path, d.path) && d.path.length > best.path.length) best = { name: d.name, path: d.path };
+  return best;
+}
+function showPath() {
+  const root = rootOf(here), rest = here === root.path ? [] : here.slice(root.path.length).split("/").filter(Boolean);
+  let path = root.path, html = `<button type="button" class="crumb" data-path="${esc(root.path)}">${esc(root.name)}</button>`;
+  for (const part of rest) { path = join(path, part); html += `<span class="sep">›</span><button type="button" class="crumb" data-path="${esc(path)}">${esc(part)}</button>`; }
+  $("crumbs").innerHTML = html;
+  $("crumbs").classList.toggle("long", $("crumbs").scrollWidth > $("crumbs").clientWidth);
+  document.title = inTrash() ? "Trash" : baseOf(here) || root.name;
+}
+function editPath() {
+  if (inTrash()) return;
+  $("crumbs").hidden = true; $("path-input").hidden = false; $("path-input").value = here; $("path-input").focus(); $("path-input").select();
+}
+function endPathEdit() { $("crumbs").hidden = false; $("path-input").hidden = true; }
+$("path").addEventListener("click", e => { if (!e.target.closest(".crumb") && $("path-input").hidden) editPath(); });
+$("crumbs").addEventListener("click", e => { const c = e.target.closest(".crumb"); if (c) go(c.dataset.path); });
+$("path-input").addEventListener("keydown", e => {
+  if (e.key === "Enter") { const value = $("path-input").value.trim(); endPathEdit(); if (value) go(value); $("folder").focus(); }
+  else if (e.key === "Escape") { endPathEdit(); $("folder").focus(); }
+  e.stopPropagation();
+});
+$("path-input").addEventListener("blur", endPathEdit);
+
+// ---- the left side ----
+function showSide() {
+  $("places").innerHTML = places.map(([name, path, icon]) =>
+    `<button type="button" class="place" data-path="${esc(path)}" aria-current="${path === here}"><svg class="line"><use href="#l-${icon}"/></svg><span>${esc(name)}</span></button>`).join("") +
+    `<button type="button" class="place" data-path="${TRASH}" aria-current="${inTrash()}"><svg class="line"><use href="#l-trash"/></svg><span>Trash</span></button>`;
+  $("drives").innerHTML = drives.map((d, i) => {
+    const used = d.total ? 100 * (d.total - d.free) / d.total : 0;
+    const detail = d.path ? `<i class="meter"><i style="width:${used.toFixed(1)}%"${used > 92 ? ' class="full"' : ""}></i></i><small>${esc(size(d.free))} free of ${esc(size(d.total))}</small>` : `<small>${esc(size(d.total))} · click to open</small>`;
+    return `<div class="drive${d.path ? "" : " off"}"><button type="button" class="place" data-drive="${i}" ${d.path ? `data-path="${esc(d.path)}"` : ""} aria-current="${!!d.path && rootOf(here).path === d.path && (d.path !== "/" || !here.startsWith(homePath))}">` +
+      `<svg class="line"><use href="#l-${d.removable ? "usb" : "drive"}"/></svg><span>${esc(d.name)}</span>${detail}</button>` +
+      (d.path && !d.system ? `<button type="button" class="eject" data-eject="${i}" title="${d.removable ? "Eject, so it is safe to unplug" : "Disconnect this drive"}" aria-label="${d.removable ? "Eject" : "Disconnect"} ${esc(d.name)}"><svg class="line"><use href="#l-eject"/></svg></button>` : "") + `</div>`;
+  }).join("");
+}
+async function openDrive(d) {
+  if (d.path) return go(d.path);
+  $("status").textContent = "Opening " + d.name + "…";
+  const answer = await call("drive", { do: "mount", device: d.device });
+  if (answer.drives) drives = answer.drives;
+  showSide();
+  if (answer.error) return note(answer.error, { bad: true, title: "Could not open " + d.name });
+  if (answer.path) go(answer.path);
+}
+async function eject(d) {
+  const inside = d.path && (here === d.path || here.startsWith(d.path + "/"));
+  if (inside) await go(homePath);
+  const answer = await call("drive", { do: d.removable ? "eject" : "unmount", device: d.device });
+  if (answer.drives) drives = answer.drives;
+  showSide();
+  if (answer.error) note(answer.error, { bad: true, title: "Could not eject " + d.name });
+  else if (d.removable) note(d.name + " is safe to unplug.");
+}
+document.querySelector(".side").addEventListener("click", e => {
+  const out = e.target.closest("[data-eject]");
+  if (out) return eject(drives[+out.dataset.eject]);
+  const place = e.target.closest(".place");
+  if (!place) return;
+  if (place.dataset.drive !== undefined) openDrive(drives[+place.dataset.drive]); else go(place.dataset.path);
+});
+
+// ---- choosing items ----
+function choose(index, e) {
+  const path = pathOf(shown[index]);
+  if (e && e.shiftKey && anchorAt >= 0) {
+    const [a, b] = [Math.min(anchorAt, index), Math.max(anchorAt, index)];
+    if (!e.ctrlKey) selected = new Set();
+    for (let i = a; i <= b; i++) selected.add(pathOf(shown[i]));
+  } else if (e && e.ctrlKey) { selected.has(path) ? selected.delete(path) : selected.add(path); anchorAt = index; }
+  else { selected = new Set([path]); anchorAt = index; }
+  focusAt = index;
+  if (index >= rendered) { rendered = index + 1; show(); }
+  paintSelection();
+}
+const chosen = () => shown.filter(i => selected.has(pathOf(i)));
+const itemAt = target => { const el = target.closest && target.closest(".item"); return el ? +el.dataset.i : -1; };
+
+$("items").addEventListener("click", e => { const i = itemAt(e.target); if (i >= 0 && e.detail < 2) choose(i, e); });
+$("items").addEventListener("dblclick", e => { const i = itemAt(e.target); if (i >= 0 && !e.ctrlKey && !e.shiftKey) open([shown[i]]); });
+$("folder").addEventListener("contextmenu", e => {
+  e.preventDefault();
+  const i = itemAt(e.target);
+  if (i >= 0) { if (!selected.has(pathOf(shown[i]))) choose(i); itemMenu(e.clientX, e.clientY); }
+  else { selected = new Set(); paintSelection(); folderMenu(e.clientX, e.clientY); }
+});
+
+// drag a box around items
+let band = null;
+$("folder").addEventListener("mousedown", e => {
+  if (e.button !== 0 || itemAt(e.target) >= 0 || e.target.closest(".heads") || e.offsetX > $("folder").clientWidth) return;
+  const f = $("folder"), box = f.getBoundingClientRect();
+  band = { x: e.clientX - box.left + f.scrollLeft, y: e.clientY - box.top + f.scrollTop, keep: e.ctrlKey || e.shiftKey ? new Set(selected) : new Set(), el: null };
+  if (!band.keep.size) { selected = new Set(); paintSelection(); }
+});
+window.addEventListener("mousemove", e => {
+  if (!band) return;
+  const f = $("folder"), box = f.getBoundingClientRect();
+  const x = e.clientX - box.left + f.scrollLeft, y = e.clientY - box.top + f.scrollTop;
+  if (!band.el) { if (Math.abs(x - band.x) + Math.abs(y - band.y) < 6) return; band.el = f.appendChild(Object.assign(document.createElement("div"), { className: "band" })); }
+  const left = Math.min(x, band.x), top = Math.min(y, band.y), width = Math.abs(x - band.x), height = Math.abs(y - band.y);
+  Object.assign(band.el.style, { left: left + "px", top: top + "px", width: width + "px", height: height + "px" });
+  selected = new Set(band.keep);
+  for (const el of $("items").children) {
+    const l = el.offsetLeft, t = el.offsetTop;
+    if (l < left + width && l + el.offsetWidth > left && t < top + height && t + el.offsetHeight > top) selected.add(pathOf(shown[+el.dataset.i]));
+  }
+  paintSelection();
+  if (e.clientY > box.bottom - 24) f.scrollTop += 14; else if (e.clientY < box.top + 24) f.scrollTop -= 14;
+});
+window.addEventListener("mouseup", e => {
+  if (band) { if (band.el) band.el.remove(); band = null; }
+  if (e.button === 3) { e.preventDefault(); back(); } else if (e.button === 4) { e.preventDefault(); forward(); }
+});
+
+// drag items onto a folder to move them (hold Ctrl to copy)
+$("items").addEventListener("dragstart", e => {
+  const i = itemAt(e.target);
+  if (i < 0 || inTrash()) { e.preventDefault(); return; }
+  if (!selected.has(pathOf(shown[i]))) choose(i);
+  dragging = chosen().map(pathOf);
+  e.dataTransfer.effectAllowed = "copyMove";
+  e.dataTransfer.setData("text/plain", dragging.join("\n"));
+});
+document.addEventListener("dragend", () => { dragging = null; document.querySelectorAll(".drop").forEach(el => el.classList.remove("drop")); });
+function dropTarget(target) {
+  const item = target.closest(".item.is-folder");
+  if (item) { const path = pathOf(shown[+item.dataset.i]); return dragging && !dragging.includes(path) ? { el: item, path } : null; }
+  const other = target.closest(".place[data-path], .crumb");
+  if (other) return { el: other, path: other.dataset.path };
+  return null;
+}
+document.addEventListener("dragover", e => {
+  document.querySelectorAll(".drop").forEach(el => el.classList.remove("drop"));
+  const found = dragging && dropTarget(e.target);
+  if (!found) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = e.ctrlKey ? "copy" : "move";
+  found.el.classList.add("drop");
+});
+document.addEventListener("drop", e => {
+  e.preventDefault();
+  const found = dragging && dropTarget(e.target), paths = dragging;
+  dragging = null;
+  document.querySelectorAll(".drop").forEach(el => el.classList.remove("drop"));
+  if (!found) return;
+  if (found.path === TRASH) toTrash(paths); else transfer("transfer", { paths, dest: found.path, move: !e.ctrlKey });
+});
+
+// ---- doing things ----
+function failures(answer, title) {
+  const failed = (answer && answer.failed) || [];
+  if (answer && answer.error) note(answer.error, { bad: true, title });
+  else if (failed.length) note(null, { bad: true, title: title + (failed.length > 1 ? " (" + failed.length + ")" : ""), list: failed.slice(0, 6).map(([name, text]) => (name ? name + ": " : "") + text).concat(failed.length > 6 ? ["and " + (failed.length - 6) + " more"] : []) });
+  return failed.length || (answer && answer.error);
+}
+const RUNS = /\.(appimage|sh|run|x86_64)$/i;
+async function open(list) {
+  if (inTrash()) return note("Restore it first to open it.", { title: "This is in the Trash" });
+  if (list.length === 1 && list[0].d) return go(pathOf(list[0]));
+  const files = list.filter(i => !i.d);
+  if (files.length > 12 && !(await ask({ title: "Open " + files.length + " files?", text: "Each one opens in its own app window.", buttons: [["Cancel"], ["Open them", "yes", "main-choice"]] }))) return;
+  const direct = [];
+  for (const item of files) {
+    const name = item.n, path = pathOf(item);
+    if (/\.appimage$/i.test(name) || (item.x && (RUNS.test(name) || !extension(name)))) await run(item); else direct.push(path);
+  }
+  if (direct.length) failures(await call("open", { paths: direct }), "Could not open");
+}
+async function run(item) {
+  const path = pathOf(item), app = /\.appimage$/i.test(item.n);
+  if (!app || !item.x) {
+    const choice = await ask({ title: "Run “" + item.n + "”?", text: app ? "This is a program that has not been allowed to run yet. Only run programs you trust." : "This file is marked as a program. Only run programs you trust.",
+      buttons: [["Cancel"], app ? null : ["Open as a file", "open"], [app ? "Allow and run" : "Run", "run", "main-choice"]].filter(Boolean) });
+    if (choice === "open") return failures(await call("open", { paths: [path] }), "Could not open");
+    if (choice !== "run") return;
+  }
+  failures(await call("run", { path, allow: true }), "Could not run " + item.n);
+}
+async function transfer(action, data) {
+  const answer = await call(action, data);
+  if (answer.empty) return note("Copy or cut something first, then paste it here.", { title: "Nothing to paste" });
+  if (answer.conflicts) {
+    const n = answer.conflicts.length;
+    const choice = await ask({ title: n === 1 ? "“" + answer.conflicts[0] + "” is already there" : n + " of these are already there",
+      text: "Replace puts the new one in its place (folders are joined together). Keep both gives the new one a number.",
+      buttons: [["Cancel"], ["Skip", "skip"], ["Replace", "replace", "danger"], ["Keep both", "both", "main-choice"]] });
+    if (!choice) return;
+    return transfer("transfer", { paths: answer.paths, dest: answer.dest, move: answer.move, policy: choice });
+  }
+  if (action === "paste" || data.move) cutPaths = new Set();
+  failures(answer, data.move || answer.move ? "Could not move" : "Could not copy");
+  if (answer.dest === here && answer.made && answer.made.length) reload(answer.made); else if (!inTrash()) reload();
+}
+function clip(cut) {
+  const paths = chosen().map(pathOf);
+  if (!paths.length || inTrash()) return;
+  cutPaths = new Set(cut ? paths : []);
+  call("clip", { paths, cut });
+  show();
+  $("status").textContent = (cut ? "Cut " : "Copied ") + plural(paths.length, "item") + ". Paste with Ctrl+V.";
+}
+function paste(dest) { if (!inTrash()) transfer("paste", { path: dest || here }); }
+async function toTrash(paths) {
+  if (!paths.length) return;
+  const answer = await call("trash", { paths });
+  failures(answer, "Could not move to the Trash");
+  reload();
+}
+async function erase(list) {
+  if (!list.length) return;
+  const what = list.length === 1 ? "“" + list[0].n + "”" : list.length + " items";
+  if (!(await ask({ title: "Delete " + what + " for good?", text: "This cannot be undone.", buttons: [["Cancel"], ["Delete for good", "yes", "danger"]] }))) return;
+  failures(await call("delete", { paths: list.map(pathOf), trash: inTrash() }), "Could not delete");
+  reload();
+}
+async function restore(list) {
+  const answer = await call("restore", { paths: list.map(pathOf) });
+  failures(answer, "Could not restore");
+  reload();
+}
+async function emptyTrash() {
+  if (!(await ask({ title: "Empty the Trash?", text: plural(items.length, "item") + " will be deleted for good. This cannot be undone.", buttons: [["Cancel"], ["Empty Trash", "yes", "danger"]] }))) return;
+  failures(await call("empty_trash", {}), "Could not delete");
+  reload();
+}
+async function newFolder() {
+  if (!writable || inTrash()) return;
+  const name = await ask({ title: "New folder", input: "New folder", buttons: [["Cancel"], ["Create", "ok", "main-choice"]],
+    check: async value => (await call("mkdir", { path: here, name: value })).error });
+  if (name) reload([name]);
+}
+async function rename(item) {
+  const old = item.n, dot = item.d ? -1 : old.lastIndexOf(".");
+  const name = await ask({ title: "Rename", input: old, selectTo: dot > 0 ? dot : old.length, buttons: [["Cancel"], ["Rename", "ok", "main-choice"]],
+    check: async value => value === old ? null : (await call("rename", { path: pathOf(item), name: value })).error });
+  if (name && name !== old) deep ? (stopDeep(), reload()) : reload([name]);
+}
+async function openWith(list) {
+  const paths = list.map(pathOf), answer = await call("apps", { path: paths[0] });
+  if (answer.error) return note(answer.error, { bad: true });
+  const fits = answer.apps.filter(a => a.fits), rest = answer.apps.filter(a => !a.fits);
+  const row = a => `<button type="button" data-app="${esc(a.id)}">${esc(a.name)}${a.id === answer.default ? " <small style='color:var(--muted)'>· opens it now</small>" : ""}</button>`;
+  const picked = await ask({ title: "Open with", html: `<div class="apps">${fits.length ? "<h3>For this kind of file</h3>" + fits.map(row).join("") : ""}${rest.length ? "<h3>Other apps</h3>" + rest.map(row).join("") : ""}</div>` +
+    `<label class="tick"><input type="checkbox" id="always"><span>Always use it for this kind of file</span></label>`, buttons: [["Cancel"]], pick: "[data-app]" });
+  if (picked) failures(await call("open_with", { paths, app: picked.app, always: picked.always }), "Could not open");
+}
+let detailToken = 0;
+async function details(list) {
+  const paths = list.length ? list.map(pathOf) : [here], token = "d" + (++detailToken);
+  const a = await call("details", { paths, token });
+  if (a.error) return note(a.error, { bad: true });
+  const rows = a.count === 1
+    ? [["Kind", a.kind], ["Where", a.where], ["Size", "<span id='detail-size'>Counting…</span>"], ["Changed", when(a.modified)], a.link ? ["Points to", a.link] : null, ["Access", a.writable ? "You can change it" : "Read only"]]
+    : [["Selected", plural(a.count, "item")], ["Size", "<span id='detail-size'>Counting…</span>"]];
+  const tick = a.count === 1 && !a.folder && a.mine ? `<label class="tick"><input type="checkbox" id="runs"${a.runs ? " checked" : ""}><span>Allow it to run as a program</span></label>` : "";
+  const done = ask({ title: a.count === 1 ? a.name : "Details", html: "<dl>" + rows.filter(Boolean).map(([k, v]) => `<dt>${k}</dt><dd>${k === "Size" ? v : esc(v)}</dd>`).join("") + "</dl>" + tick, buttons: [["Close", "", "main-choice"]] });
+  const box = $("runs");
+  if (box) box.addEventListener("change", async () => { const r = await call("runnable", { path: paths[0], on: box.checked }); if (r.error) { box.checked = !box.checked; note(r.error, { bad: true }); } });
+  await done;
+  tell("cancel", { token });
+}
+async function pack(list) {
+  $("status").textContent = "Making the zip…";
+  const answer = await call("compress", { paths: list.map(pathOf) });
+  if (!failures(answer, "Could not make the zip") && answer.name) reload([answer.name]);
+}
+async function unpack(item) {
+  $("status").textContent = "Unpacking " + item.n + "…";
+  const answer = await call("extract", { path: pathOf(item) });
+  if (!failures(answer, "Could not unpack " + item.n) && answer.name) reload([answer.name]);
+}
+function setting(key, value) { settings[key] = value; tell("setting", { key, value }); show(); }
+function sortBy(key) { if (settings.sort === key) setting("down", !settings.down); else { settings.down = key === "m" || key === "s"; tell("setting", { key: "down", value: settings.down }); setting("sort", key); } }
+
+// search the folders inside this one
+let deepToken = 0;
+function startDeep() {
+  const text = $("find").value.trim();
+  if (!text || inTrash()) return;
+  if (deep) tell("cancel", { token: deep.token });
+  deep = { token: "s" + (++deepToken), text, items: [], busy: true, capped: false };
+  selected = new Set(); focusAt = -1;
+  call("search", { path: here, text, hidden: settings.hidden, token: deep.token });
+  show();
+}
+function stopDeep() { if (deep) { tell("cancel", { token: deep.token }); deep = null; } }
+let findTimer = 0;
+$("find").addEventListener("input", () => { clearTimeout(findTimer); findTimer = setTimeout(() => { stopDeep(); show(); }, 120); });
+$("find").addEventListener("keydown", e => {
+  if (e.key === "Enter") startDeep();
+  else if (e.key === "Escape") { $("find").value = ""; stopDeep(); show(); $("folder").focus(); }
+  else if (e.key === "ArrowDown") { $("folder").focus(); if (shown.length) choose(0); e.preventDefault(); }
+  e.stopPropagation();
+});
+$("banner-do").addEventListener("click", () => {
+  if (inTrash()) emptyTrash();
+  else if (deep) { $("find").value = ""; stopDeep(); show(); }
+  else startDeep();
+});
+
+// ---- menus ----
+function menu(x, y, entries) {
+  const m = $("menu");
+  m.innerHTML = entries.filter(Boolean).map((e, i) => e === "-" ? "<hr>" : `<button type="button" role="menuitem" data-n="${i}"${e[3] ? ` class="${e[3]}"` : ""}><span>${esc(e[0])}</span>${e[2] ? `<kbd>${esc(e[2])}</kbd>` : ""}</button>`).join("");
+  m.hidden = false;
+  const live = entries.filter(Boolean);
+  m.style.left = Math.max(6, Math.min(x, innerWidth - m.offsetWidth - 6)) + "px";
+  m.style.top = Math.max(6, Math.min(y, innerHeight - m.offsetHeight - 6)) + "px";
+  m.onclick = e => { const b = e.target.closest("button"); if (!b) return; closeMenu(); live[+b.dataset.n][1](); };
+  const first = m.querySelector("button"); if (first) first.focus({ preventScroll: true });
+}
+function closeMenu() { if (!$("menu").hidden) { $("menu").hidden = true; $("folder").focus({ preventScroll: true }); } }
+document.addEventListener("mousedown", e => { if (!e.target.closest("#menu")) closeMenu(); }, true);
+window.addEventListener("blur", closeMenu);
+$("menu").addEventListener("keydown", e => {
+  const buttons = [...$("menu").querySelectorAll("button")], at = buttons.indexOf(document.activeElement);
+  if (e.key === "ArrowDown") buttons[(at + 1) % buttons.length].focus();
+  else if (e.key === "ArrowUp") buttons[(at - 1 + buttons.length) % buttons.length].focus();
+  else if (e.key === "Escape") closeMenu();
+  else if (e.key !== "Enter" && e.key !== " ") return;
+  if (e.key !== "Enter" && e.key !== " ") e.preventDefault();
+  e.stopPropagation();
+});
+function itemMenu(x, y) {
+  const list = chosen(), one = list.length === 1 ? list[0] : null;
+  if (!list.length) return folderMenu(x, y);
+  if (inTrash()) return menu(x, y, [["Put back where it was", () => restore(list)], "-", ["Delete for good", () => erase(list), "Delete", "danger"]]);
+  const files = list.filter(i => !i.d);
+  menu(x, y, [
+    ["Open", () => open(list), "Enter"],
+    one && one.d ? ["Open in a new window", () => tell("window", { path: pathOf(one) })] : null,
+    files.length === list.length ? ["Open with…", () => openWith(list)] : null,
+    one && !one.d && /\.(appimage|sh|run|x86_64)$/i.test(one.n) ? ["Run as a program", () => run(one)] : null,
+    one && !one.d && /\.(zip|tar|tar\.gz|tgz|tar\.xz|txz|tar\.bz2|tbz2)$/i.test(one.n) ? ["Unpack here", () => unpack(one)] : null,
+    deep && one ? ["Show in its folder", () => go(parentOf(one.p), { select: one.n })] : null,
+    "-",
+    ["Cut", () => clip(true), "Ctrl+X"], ["Copy", () => clip(false), "Ctrl+C"],
+    one && one.d ? ["Paste into this folder", () => paste(pathOf(one))] : null,
+    "-",
+    one ? ["Rename…", () => rename(one), "F2"] : null,
+    ["Make a zip", () => pack(list)],
+    ["Copy the path", () => { call("copy_text", { text: list.map(pathOf).join("\n") }); cutPaths = new Set(); show(); }],
+    "-",
+    ["Move to Trash", () => toTrash(list.map(pathOf)), "Delete"],
+    ["Delete for good…", () => erase(list), "Shift+Delete", "danger"],
+    "-",
+    ["Details", () => details(list), "Alt+Enter"],
+  ]);
+}
+function folderMenu(x, y) {
+  if (inTrash()) return menu(x, y, [items.length ? ["Empty Trash…", emptyTrash, "", "danger"] : ["The Trash is empty", () => {}]]);
+  const sort = (label, key) => [(settings.sort === key ? "✓ " : "   ") + "Sort by " + label, () => sortBy(key)];
+  menu(x, y, [
+    writable ? ["New folder…", newFolder, "Ctrl+Shift+N"] : null,
+    writable ? ["Paste", () => paste(), "Ctrl+V"] : null,
+    ["Select all", selectAll, "Ctrl+A"],
+    "-",
+    sort("name", "name"), sort("date changed", "m"), sort("size", "s"), sort("kind", "kind"),
+    "-",
+    [(settings.hidden ? "✓ " : "   ") + "Show hidden files", () => setting("hidden", !settings.hidden), "Ctrl+H"],
+    ["Open a terminal here", async () => failures(await call("terminal", { path: here }), "Could not open a terminal")],
+    ["New window", () => tell("window", { path: here }), "Ctrl+N"],
+    "-",
+    ["Details of this folder", () => details([])],
+  ]);
+}
+function selectAll() { selected = new Set(shown.map(pathOf)); paintSelection(); }
+$("more").addEventListener("click", () => { const r = $("more").getBoundingClientRect(); selected.size ? itemMenu(r.right - 220, r.bottom + 6) : folderMenu(r.right - 220, r.bottom + 6); });
+$("back").addEventListener("click", back); $("forward").addEventListener("click", forward); $("up").addEventListener("click", up);
+$("new-folder").addEventListener("click", newFolder);
+$("view").addEventListener("click", () => setting("view", settings.view === "grid" ? "list" : "grid"));
+$("heads").addEventListener("click", e => { const b = e.target.closest("button"); if (b) sortBy(b.dataset.key); });
+
+// ---- questions ----
+let answerQuestion = null;
+function ask(q) {
+  return new Promise(resolve => {
+    const box = $("box");
+    box.innerHTML = `<h1>${esc(q.title)}</h1>` + (q.text ? `<p>${esc(q.text)}</p>` : "") + (q.html || "") +
+      (q.input !== undefined ? `<input type="text" id="answer" spellcheck="false" aria-label="${esc(q.title)}"><div class="problem" id="problem" role="alert"></div>` : "") +
+      `<div class="choices">${q.buttons.map(([label, value, kind]) => `<button type="button" class="btn ${kind || ""}" data-value="${esc(value || "")}">${esc(label)}</button>`).join("")}</div>`;
+    $("shade").hidden = false;
+    const input = $("answer");
+    let busy = false;
+    const finish = value => { $("shade").hidden = true; box.innerHTML = ""; answerQuestion = null; resolve(value); $("folder").focus({ preventScroll: true }); };
+    const choose = async value => {
+      if (busy) return;
+      if (!value) return finish(null);
+      if (!input) return finish(value);
+      const text = input.value.trim();
+      if (q.check) { busy = true; const problem = await q.check(text); busy = false; if (problem) { $("problem").textContent = problem; input.focus(); return; } }
+      finish(text);
+    };
+    answerQuestion = choose;
+    box.onclick = e => {
+      const picked = q.pick && e.target.closest(q.pick);
+      if (picked) return finish({ ...picked.dataset, always: !!($("always") && $("always").checked) });
+      const b = e.target.closest(".choices button");
+      if (b) choose(b.dataset.value);
+    };
+    if (input) { input.value = q.input; input.focus(); input.setSelectionRange(0, q.selectTo === undefined ? q.input.length : q.selectTo); }
+    else { const main = box.querySelector(".main-choice") || box.querySelector(".choices button:last-child"); (q.pick ? box.querySelector(q.pick) || main : main).focus(); }
+  });
+}
+$("shade").addEventListener("mousedown", e => { if (e.target === $("shade") && answerQuestion) answerQuestion(null); });
+$("shade").addEventListener("keydown", e => {
+  if (e.key === "Escape") answerQuestion && answerQuestion(null);
+  else if (e.key === "Enter" && e.target.id === "answer") answerQuestion && answerQuestion("ok");
+  else if (e.key === "Tab") {
+    const stops = [...$("box").querySelectorAll("button, input")], at = stops.indexOf(document.activeElement);
+    stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length].focus(); e.preventDefault();
+  }
+  e.stopPropagation();
+});
+
+// ---- notes (errors and progress) ----
+function note(text, options) {
+  options = options || {};
+  const el = document.createElement("div");
+  el.className = "note" + (options.bad ? " bad" : "");
+  el.innerHTML = `<div class="row"><span>${esc(options.title || text)}</span><button type="button" aria-label="Close this note">Close</button></div>` +
+    (options.title && text ? `<ul style="list-style:none;padding:0"><li>${esc(text)}</li></ul>` : "") + (options.list ? `<ul>${options.list.map(l => `<li>${esc(l)}</li>`).join("")}</ul>` : "");
+  el.querySelector("button").onclick = () => el.remove();
+  $("notes").appendChild(el);
+  if (!options.bad) setTimeout(() => el.remove(), 5000);
+  return el;
+}
+const jobs = new Map();
+function progress(p) {
+  let job = jobs.get(p.job);
+  if (p.finished) { if (job) { clearTimeout(job.timer); job.el.remove(); jobs.delete(p.job); } return; }
+  if (!job) {
+    const el = document.createElement("div");
+    el.className = "note"; el.hidden = true;
+    el.innerHTML = `<div class="row"><span></span><button type="button">Cancel</button></div><progress max="1" value="0"></progress>`;
+    el.querySelector("button").onclick = () => tell("cancel", { job: p.job });
+    $("notes").appendChild(el);
+    job = { el, timer: setTimeout(() => { el.hidden = false; }, 500) };  // quick jobs never show a note
+    jobs.set(p.job, job);
+  }
+  const part = p.total ? p.done / p.total : 0;
+  job.el.querySelector("span").textContent = (p.move ? "Moving" : "Copying") + (p.name ? " " + p.name : "") + (p.total ? " · " + Math.round(part * 100) + "% of " + size(p.total) : "…");
+  job.el.querySelector("progress").value = part;
+}
+
+// ---- what the window tells the page ----
+function receive(kind, data) {
+  if (kind === "reply") { const resolve = waiting.get(data.id); if (resolve) { waiting.delete(data.id); resolve(data.data || {}); } }
+  else if (kind === "changed") { if (data.path === here && !deep && $("shade").hidden) reload(); }
+  else if (kind === "progress") progress(data);
+  else if (kind === "drives") {
+    drives = data.drives; showSide(); showPath();
+    const root = rootOf(here);
+    if (here.startsWith("/run/media/") && root.path === "/") go(homePath);
+  }
+  else if (kind === "thumb") {
+    thumbs.set(data.path, data.src);
+    const i = shown.findIndex(x => pathOf(x) === data.path), el = i >= 0 && element(i);
+    if (el) { const pic = el.querySelector(".pic"); pic.innerHTML = `<img src="${esc(data.src)}" alt="" draggable="false">`; }
+  }
+  else if (kind === "found" && deep && data.token === deep.token) {
+    deep.items.push(...data.items); deep.capped = data.capped; if (data.done) deep.busy = false;
+    show();
+  }
+  else if (kind === "size") { const el = $("detail-size"); if (el && data.token === "d" + detailToken) el.textContent = size(data.size) + (data.files !== 1 || !data.finished ? " · " + plural(data.files, "file") : "") + (data.finished ? "" : " …"); }
+}
+window.ReimeiFiles = { receive };
+
+// ---- keys ----
+function columns() {
+  if (settings.view === "list") return 1;
+  const kids = $("items").children;
+  if (kids.length < 2) return 1;
+  const top = kids[0].offsetTop; let n = 1;
+  while (n < kids.length && kids[n].offsetTop === top) n++;
+  return n;
+}
+let typed = "", typedAt = 0;
+document.addEventListener("keydown", e => {
+  if (!$("shade").hidden || !$("menu").hidden) return;
+  const inField = e.target.tagName === "INPUT";
+  const key = e.key, ctrl = e.ctrlKey || e.metaKey;
+  if (ctrl && key.toLowerCase() === "l") { editPath(); return e.preventDefault(); }
+  if (ctrl && key.toLowerCase() === "f") { $("find").focus(); $("find").select(); return e.preventDefault(); }
+  if (e.altKey && key === "ArrowLeft") { back(); return e.preventDefault(); }
+  if (e.altKey && key === "ArrowRight") { forward(); return e.preventDefault(); }
+  if (e.altKey && key === "ArrowUp") { up(); return e.preventDefault(); }
+  if (inField) return;
+  const list = chosen();
+  if (ctrl && e.shiftKey && key.toLowerCase() === "n") newFolder();
+  else if (ctrl && key.toLowerCase() === "n") tell("window", { path: inTrash() ? homePath : here });
+  else if (ctrl && key.toLowerCase() === "a") selectAll();
+  else if (ctrl && key.toLowerCase() === "c") clip(false);
+  else if (ctrl && key.toLowerCase() === "x") clip(true);
+  else if (ctrl && key.toLowerCase() === "v") paste();
+  else if (ctrl && key.toLowerCase() === "h") setting("hidden", !settings.hidden);
+  else if (key === "F5" || (ctrl && key.toLowerCase() === "r")) reload();
+  else if (key === "F2") { if (list.length === 1 && !inTrash()) rename(list[0]); }
+  else if (key === "Delete") { if (!list.length) return; if (e.shiftKey || inTrash()) erase(list); else toTrash(list.map(pathOf)); }
+  else if (key === "Enter" && e.altKey) details(list);
+  else if (key === "Enter") { if (list.length) open(list); }
+  else if (key === "Backspace") up();
+  else if (key === "Escape") { if ($("find").value) { $("find").value = ""; stopDeep(); show(); } else { selected = new Set(); paintSelection(); } }
+  else if (key === "ContextMenu" || (e.shiftKey && key === "F10")) { const el = element(focusAt), r = (el || $("folder")).getBoundingClientRect(); list.length ? itemMenu(r.left + 30, r.top + 30) : folderMenu(r.left + 30, r.top + 30); }
+  else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(key)) {
+    if (!shown.length) return;
+    const step = columns(), page = step * Math.max(1, Math.floor($("folder").clientHeight / ((element(0) || {}).offsetHeight || 40)));
+    let next = focusAt < 0 ? 0 : focusAt + ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -step, ArrowDown: step, PageUp: -page, PageDown: page }[key] || 0);
+    if (key === "Home") next = 0; else if (key === "End") next = shown.length - 1;
+    if (settings.view === "list" && (key === "ArrowLeft" || key === "ArrowRight")) return;
+    next = Math.max(0, Math.min(shown.length - 1, next));
+    choose(next, { shiftKey: e.shiftKey, ctrlKey: false });
+    reveal(next);
+  }
+  else if (key === " " && focusAt >= 0) choose(focusAt, { ctrlKey: true });
+  else if (key.length === 1 && !ctrl && !e.altKey) {
+    const now = Date.now();
+    typed = (now - typedAt > 900 ? "" : typed) + key.toLowerCase(); typedAt = now;
+    const from = typed.length === 1 ? focusAt + 1 : Math.max(0, focusAt);
+    for (let n = 0; n < shown.length; n++) { const i = (from + n) % shown.length; if (shown[i].n.toLowerCase().startsWith(typed)) { choose(i); reveal(i); break; } }
+  }
+  else return;
+  e.preventDefault();
+});
+
+// ---- example folders, when there is no window behind the page ----
+const demoTree = {
+  "/home/you": [["Desktop", 1], ["Documents", 1], ["Downloads", 1], ["Games", 1], ["Music", 1], ["Pictures", 1], ["Videos", 1], ["notes.txt", 0, 1840], ["save-backup.zip", 0, 48200000]],
+  "/home/you/Downloads": [["Mods", 1], ["GameSetup.exe", 0, 734003200], ["launcher-installer.msi", 0, 88300000], ["Emulator.AppImage", 0, 142000000, 1], ["wallpaper.png", 0, 3400000], ["soundtrack.flac", 0, 31200000], ["manual.pdf", 0, 2200000], ["patch-notes.txt", 0, 5120], ["trailer.mp4", 0, 96400000], ["mod-pack.zip", 0, 412000000], ["game.iso", 0, 4380000000], ["config.json", 0, 920]],
+  "/home/you/Documents": [["Receipts", 1], ["letter.odt", 0, 24000], ["budget.ods", 0, 18000]],
+  "/home/you/Games": [["nokaze-windows", 1], ["Heroic", 1]],
+};
+function demo(action, data) {
+  const list = path => (demoTree[path] || []).map(([n, d, s, x], i) => Object.assign({ n, m: Math.floor(Date.now() / 1000) - i * 52000 - 400 }, d ? { d: 1 } : { s }, x ? { x: 1 } : {}));
+  if (action === "start") return { home: "/home/you", start: "/home/you/Downloads", settings,
+    places: [["Home", "/home/you", "home"], ["Documents", "/home/you/Documents", "documents"], ["Downloads", "/home/you/Downloads", "downloads"], ["Music", "/home/you/Music", "music"], ["Pictures", "/home/you/Pictures", "pictures"], ["Videos", "/home/you/Videos", "videos"]],
+    drives: [{ name: "Reimei", path: "/", system: true, total: 500e9, free: 212e9 }, { name: "Games", path: "/run/media/you/Games", device: "/dev/sdb1", total: 1000e9, free: 90e9 }, { name: "USB STICK", path: "/run/media/you/USB", device: "/dev/sdc1", removable: true, total: 32e9, free: 20e9 }, { name: "Windows", path: "", device: "/dev/sda3", total: 250e9, free: 0 }] };
+  if (action === "list") return data.path === TRASH ? { path: TRASH, items: [{ n: "old-save.zip", key: "/t/old-save.zip", from: "/home/you/Documents/old-save.zip", s: 1200000, m: Math.floor(Date.now() / 1000) - 90000 }], writable: false }
+    : { path: data.path, items: list(data.path), writable: true, total: 500e9, free: 212e9 };
+  if (action === "mkdir") { (demoTree[data.path] = demoTree[data.path] || []).push([data.name, 1]); return { name: data.name }; }
+  if (action === "rename") { const entry = (demoTree[parentOf(data.path)] || []).find(e => e[0] === baseOf(data.path)); if (entry) entry[0] = data.name; return { name: data.name }; }
+  if (action === "trash" || action === "delete") { for (const p of data.paths) demoTree[parentOf(p)] = (demoTree[parentOf(p)] || []).filter(e => e[0] !== baseOf(p)); return { failed: [] }; }
+  if (action === "details") { setTimeout(() => receive("size", { token: data.token, size: 734003200, files: 1, finished: true }), 200); return { count: data.paths.length, name: baseOf(data.paths[0]), where: parentOf(data.paths[0]), kind: "Example file", modified: Math.floor(Date.now() / 1000) - 4000, writable: true, mine: true, runs: false, folder: false }; }
+  if (action === "apps") return { apps: [{ id: "a", name: "Image Viewer", fits: true }, { id: "b", name: "Firefox", fits: true }, { id: "c", name: "Text Editor", fits: false }], default: "a" };
+  if (action === "search") { setTimeout(() => receive("found", { token: data.token, items: Object.entries(demoTree).flatMap(([folder, rows]) => rows.filter(r => r[0].toLowerCase().includes(data.text.toLowerCase())).map(([n, d, s]) => Object.assign({ n, p: join(folder, n), m: 0 }, d ? { d: 1 } : { s }))), capped: false, done: true }), 150); return {}; }
+  if (["setting", "thumbs", "cancel", "window", "noop", "clip", "copy_text"].includes(action)) return {};
+  return { error: "This is a preview of the design. On a Reimei PC this does the real thing." };
+}
+
+// ---- start ----
+(async () => {
+  const start = await call("start", {});
+  homePath = start.home; places = start.places; drives = start.drives || []; Object.assign(settings, start.settings || {});
+  showSide();
+  await go(start.start || homePath, { select: start.select || undefined });
+  $("folder").focus();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+GenericName=File Manager
+Comment=Browse your folders, drives and the Trash
+Exec=reimei-files %U
+Icon=reimei-files
+Categories=System;FileTools;FileManager;
+Keywords=files;folders;file manager;explorer;drive;usb;trash;
+MimeType=inode/directory;
+StartupNotify=true
+StartupWMClass=org.reimei.Files
+Actions=new-window;
+
+[Desktop Action new-window]
+Name=New Window
+Exec=reimei-files

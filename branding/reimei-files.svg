@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Reimei Files: a folder in the logo's blue over the slanted horizon bar
+       from the Reimei logo, on the same dark tile as the Task Manager. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12293a"/>
+      <stop offset="1" stop-color="#070e15"/>
+    </linearGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0778c0"/>
+      <stop offset=".5" stop-color="#029fdb"/>
+      <stop offset="1" stop-color="#68c8f0"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3cc0f0"/>
+      <stop offset="1" stop-color="#0a84c9"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="54" fill="url(#tile)"/>
+  <rect x="13.5" y="13.5" width="229" height="229" rx="52.5" fill="none" stroke="#68c8f0" stroke-opacity=".28" stroke-width="3"/>
+  <path d="M46 78a14 14 0 0 1 14-14h38a12 12 0 0 1 9 4l11 13h78a14 14 0 0 1 14 14v19H46z" fill="#0768a8"/>
+  <path d="M46 104a12 12 0 0 1 12-12h140a12 12 0 0 1 12 12v58a14 14 0 0 1-14 14H60a14 14 0 0 1-14-14z" fill="url(#front)"/>
+  <path d="M58 95h140" fill="none" stroke="#b5e6fa" stroke-opacity=".75" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M56 194H222L212 220H46Z" fill="url(#brand)"/>
+</svg>
