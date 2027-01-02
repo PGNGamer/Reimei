@@ -1,41 +1,239 @@
 #!/usr/bin/bash
 # Brings a new version of Reimei's look to a user's account. Plasma runs it just
 # before it starts the desktop (/etc/xdg/plasma-workspace/env/reimei-look.sh);
-# it does its work once for each version and leaves everything the user set alone.
+# it leaves everything the user set alone.
 #
-# 1. Plasma copies the defaults of a theme into the user's folder (kdedefaults)
+# At every sign-in:
+# 1. Someone who chose a picture for the lock screen sees it, see below.
+# Once for each version:
+# 2. Plasma copies the defaults of a theme into the user's folder (kdedefaults)
 #    only when the theme's name changes. Removing its note makes it copy the
 #    present ones at this sign-in.
-# 2. KWin and Reimei's window keys want some of the same keys. The system-wide
+# 3. KWin and Reimei's window keys want some of the same keys. The system-wide
 #    settings cannot decide that (the shortcut service reads the user's file
 #    only), so it is written there, where the user has not chosen otherwise.
 #
-# The taskbar and the wallpaper follow in Plasma itself, with
+# 4. An earlier Reimei's taskbar becomes a dock and a tray. What has to go or to
+#    move is changed here, while Plasma is not running: a panel that loses a
+#    widget while Plasma starts stays invisible until the next sign-in
+#    (libplasma waits for the picture of the widget that is gone).
+#
+#    The name of a wallpaper that is gone goes too; the user has been looking at
+#    the system's picture in its place.
+#
+# The rest of the taskbar and the wallpaper follow in Plasma itself, with
 # /usr/share/reimei/update-layout.js.
 
 set -u
 
 VERSION=1
 CONFIG="${XDG_CONFIG_HOME:-${HOME}/.config}"
-STAMP="${XDG_STATE_HOME:-${HOME}/.local/state}/reimei/look"
+STATE="${XDG_STATE_HOME:-${HOME}/.local/state}/reimei"
+STAMP="${STATE}/look"
+mkdir -p "${STATE}"
+
+# Is there no such picture any more? An earlier system brought some of its own. One
+# in the user's folders or on another drive may come back, so it does not count.
+gone() {
+    local file="${1#file://}"
+    file="$(printf '%b' "${file//%/\\x}")"   # %20 is a space
+    [[ ! -e "${file}" && ! "${file}" =~ ^(/var)?/(home|root|run|media|mnt)/ ]]
+}
+
+### 1. The lock screen ########################################################
+# KDE saves a picture for the lock screen without saying that a picture is to be
+# shown, because that is its own default. Reimei's default is the landscape, so
+# it is said here. Once for each picture: the user may go back to the landscape.
+LOCK="${CONFIG}/kscreenlockerrc"
+if [[ -f "${LOCK}" ]]; then
+    picture="$(kreadconfig6 --file "${LOCK}" --group Greeter --group Wallpaper --group org.kde.image --group General --key Image 2>/dev/null)"
+    if [[ -n "${picture}" && "${picture}" != "$(cat "${STATE}/lock-picture" 2>/dev/null)" ]]; then
+        kind="$(kreadconfig6 --file "${LOCK}" --group Greeter --key WallpaperPlugin 2>/dev/null)"
+        if [[ -z "${kind}" && "${picture}" != */usr/share/wallpapers/Reimei* ]] && ! gone "${picture}"; then
+            kwriteconfig6 --file "${LOCK}" --group Greeter --key WallpaperPlugin org.kde.image
+        fi
+        echo "${picture}" >"${STATE}/lock-picture"
+    fi
+fi
 
 [[ "$(cat "${STAMP}" 2>/dev/null)" == "${VERSION}" ]] && exit 0
 
-rm -f "${CONFIG}/kdedefaults/package"
+### 2. The theme ##############################################################
+# Only for Reimei's own: of another theme the user may have taken a part
+if [[ "$(cat "${CONFIG}/kdedefaults/package" 2>/dev/null)" == org.reimei.desktop ]]; then
+    rm -f "${CONFIG}/kdedefaults/package"
+fi
 
+### 3. The keys ###############################################################
+KEYS="${CONFIG}/kglobalshortcutsrc"
 TAB=$'\t'
-# group, name of the action, its keys in Reimei, its keys in KDE, its label
-keys() {
-    local now
-    now="$(kreadconfig6 --file "${CONFIG}/kglobalshortcutsrc" --group "$1" --key "$2" 2>/dev/null)"
-    # "keys,KDE's keys,label": only an entry that is still KDE's own is changed
-    [[ -z "${now}" || "${now}" == "$4,$4,"* ]] || return 0
-    kwriteconfig6 --file "${CONFIG}/kglobalshortcutsrc" --group "$1" --key "$2" "$3,$4,$5"
-}
-keys kwin "Window Quick Tile Top" none "Meta+Up" "Quick Tile Window to the Top"
-keys kwin "Window Quick Tile Bottom" none "Meta+Down" "Quick Tile Window to the Bottom"
-keys kwin "Walk Through Windows" "Alt+Tab" "Meta+Tab${TAB}Alt+Tab" "Walk Through Windows"
-keys kwin "Walk Through Windows (Reverse)" "Alt+Shift+Tab" "Meta+Shift+Tab${TAB}Alt+Shift+Tab" "Walk Through Windows (Reverse)"
-keys kwin "Overview" "Meta+Tab${TAB}Meta+W" "Meta+W" "Toggle Overview"
 
-mkdir -p "$(dirname "${STAMP}")" && echo "${VERSION}" >"${STAMP}"
+# An entry of the window manager: "keys,KDE's keys,label"
+own() { kreadconfig6 --file "${KEYS}" --group kwin --key "$1" 2>/dev/null; }
+# Is it still KDE's own? $1: name of the action, others: KDE's keys, in any order
+untouched() {
+    local now keys
+    now="$(own "$1")"
+    [[ -z "${now}" ]] && return 0
+    shift
+    for keys in "$@"; do
+        [[ "${now}" == "${keys},${keys},"* ]] && return 0
+    done
+    return 1
+}
+# $1: name, $2: its keys in Reimei, $3: its keys in KDE, $4: label
+give() { kwriteconfig6 --file "${KEYS}" --group kwin --key "$1" "$2,$3,$4"; }
+# Did the user give this key to something else? $1: key, $2: actions that do not count
+taken() {
+    [[ -f "${KEYS}" ]] || return 1
+    awk -v key="$1" -v except="|$2|" '
+        !/^\[/ && index($0, "=") {
+            name = substr($0, 1, index($0, "=") - 1)
+            keys = substr($0, index($0, "=") + 1)
+            sub(/,.*/, "", keys)
+            count = split(keys, each, /\\t/)
+            for (i = 1; i <= count; ++i) {
+                if (each[i] == key && !index(except, "|" name "|")) { found = 1 }
+            }
+        }
+        END { exit !found }' "${KEYS}"
+}
+
+if untouched "Window Quick Tile Top" "Meta+Up"; then
+    give "Window Quick Tile Top" none "Meta+Up" "Quick Tile Window to the Top"
+fi
+if untouched "Window Quick Tile Bottom" "Meta+Down"; then
+    give "Window Quick Tile Bottom" none "Meta+Down" "Quick Tile Window to the Bottom"
+fi
+# Meta+Tab opens the overview of all windows, Alt+Tab goes through them
+if untouched "Overview" "Meta+W" && ! taken "Meta+Tab" "Overview|Walk Through Windows" \
+    && untouched "Walk Through Windows" "Alt+Tab${TAB}Meta+Tab" "Meta+Tab${TAB}Alt+Tab"; then
+    give "Walk Through Windows" "Alt+Tab" "Alt+Tab${TAB}Meta+Tab" "Walk Through Windows"
+    if untouched "Walk Through Windows (Reverse)" "Alt+Shift+Tab${TAB}Meta+Shift+Tab" "Meta+Shift+Tab${TAB}Alt+Shift+Tab"; then
+        give "Walk Through Windows (Reverse)" "Alt+Shift+Tab" "Alt+Shift+Tab${TAB}Meta+Shift+Tab" "Walk Through Windows (Reverse)"
+    fi
+    give "Overview" "Meta+Tab${TAB}Meta+W" "Meta+W" "Toggle Overview"
+fi
+# The Run box asks for Meta+R since this version (build.sh). Not where the user
+# gave that key to something else: there it keeps the keys it had.
+RUN=(--group services --group org.kde.krunner.desktop --key _launch)
+if taken "Meta+R" "" && [[ -z "$(kreadconfig6 --file "${KEYS}" "${RUN[@]}" 2>/dev/null)" ]]; then
+    kwriteconfig6 --file "${KEYS}" "${RUN[@]}" "Alt+Space${TAB}Alt+F2${TAB}Search"
+fi
+
+### 4. The taskbar ############################################################
+# Two kinds of taskbar are known, every other one is the user's own work and stays:
+# - Reimei's first dock, a panel with Plasma's menu and the apps, wherever the
+#   user put it. The Start button takes the menu's place.
+# - Plasma's standard panel. The menu and the apps move to a panel of their own,
+#   with their settings; the status icons and the clock stay.
+LAYOUT="$(readlink -f "${CONFIG}/plasma-org.kde.plasma.desktop-appletsrc")"
+VIEWS="${CONFIG}/plasmashellrc"
+if [[ -f "${LAYOUT}" ]]; then
+    hidden=" "   # panels that the user lets hide
+    for panel in $(sed -n 's/^\[Containments\]\[\([0-9]*\)\]$/\1/p' "${LAYOUT}"); do
+        [[ "$(kreadconfig6 --file "${VIEWS}" --group PlasmaViews --group "Panel ${panel}" --key panelVisibility --default 0 2>/dev/null)" == 0 ]] || hidden+="${panel} "
+    done
+    GONE=""
+    while read -r picture; do
+        gone "${picture}" && GONE+="${picture}"$'\n'
+    done < <(sed -n 's/^Image=//p' "${LAYOUT}" | sort -u)
+    export GONE
+    new="$(mktemp "${LAYOUT}.XXXXXX")"
+    # Goes through the file twice, first to learn what is there. Prints the new
+    # file; to the other output the numbers of the two parts of a standard panel.
+    parts="$(awk -v hidden="${hidden}" '
+        # "[Containments][2][Applets][3][General]" -> part[1..n]
+        function parts_of(line) { return split(substr(line, 2, length(line) - 2), part, /\]\[/) }
+        function value() { return substr($0, index($0, "=") + 1) }
+        /^\[/ {
+            n = parts_of($0)
+            here = part[1] == "Containments" ? part[2] : ""
+            widget = here != "" && part[3] == "Applets" ? part[4] : ""
+        }
+        FNR == 1 && !/^\[/ { n = 0; here = widget = "" }
+        NR == FNR {
+            if (/^\[/) {
+                for (i = 2; i <= n; i += 2) {
+                    if ((part[i - 1] == "Containments" || part[i - 1] == "Applets") && part[i] + 0 > last) { last = part[i] + 0 }
+                }
+            } else if (here != "" && n == 2) {
+                if (/^plugin=/ && value() == "org.kde.panel") { panels[here] = 1; ++count }
+                if (/^location=/) { edge[here] = value() }
+                if (/^lastScreen/) { screen[here] = value() }
+            } else if (widget != "" && n == 4 && /^plugin=/) {
+                type[widget] = value()
+                owner[widget] = here
+                all[here] = all[here] " " value()
+                ++widgets[here]
+            }
+            next
+        }
+        FNR == 1 {
+            split(ENVIRON["GONE"], pictures, "\n")
+            for (i in pictures) { if (pictures[i] != "") { missing[pictures[i]] = 1 } }
+            menu = "org.kde.plasma.kickoff"; apps = "org.kde.plasma.icontasks"
+            for (w in type) {
+                p = owner[w]
+                if (!(p in panels)) { continue }
+                if (widgets[p] == 2 && index(all[p], " " menu) && index(all[p], " " apps)) {
+                    if (type[w] == menu) { starts[w] = 1 }
+                } else if (count == 1 && edge[p] == 4 && screen[p] + 0 <= 0 && !index(hidden, " " p " ") && standard(all[p])) {
+                    split_panel = p
+                    dock = last + 1
+                    if (type[w] == menu) { starts[w] = 1; moves[w] = 1; start_id = w }
+                    else if (type[w] == apps) { moves[w] = 1; apps_id = w }
+                    else if (type[w] != "org.kde.plasma.systemtray" && type[w] != "org.kde.plasma.digitalclock") { goes[w] = 1 }
+                }
+            }
+        }
+        # Has it each of the four main parts once, and nothing but standard ones?
+        function standard(list,    each, seen, n, i) {
+            n = split(substr(list, 2), each, " ")
+            for (i = 1; i <= n; ++i) {
+                if (each[i] !~ /^org\.kde\.plasma\.(kickoff|icontasks|systemtray|digitalclock|pager|marginsseparator|showdesktop)$/) { return 0 }
+                ++seen[each[i]]
+            }
+            return seen[menu] == 1 && seen[apps] == 1 && seen["org.kde.plasma.systemtray"] == 1 && seen["org.kde.plasma.digitalclock"] == 1
+        }
+        /^\[/ {
+            # the menu had settings that are not the Start button: its picture, its size
+            skip = widget != "" && ((widget in goes) || ((widget in starts) && part[5] == "Configuration"))
+            if (!skip && widget != "" && (widget in moves)) { sub(/^\[Containments\]\[[0-9]+\]/, "[Containments][" dock "]") }
+        }
+        skip || (here != "" && part[3] == "Wallpaper" && /^Image=/ && (value() in missing)) { next }
+        widget != "" && n == 4 && (widget in starts) && /^plugin=/ { $0 = "plugin=org.reimei.start" }
+        split_panel != "" && here == split_panel && n == 3 && part[3] == "General" && /^AppletOrder=/ {
+            m = split(value(), order, ";"); $0 = ""
+            for (i = 1; i <= m; ++i) {
+                if (!(order[i] in moves) && !(order[i] in goes)) { $0 = $0 ($0 == "" ? "" : ";") order[i] }
+            }
+            $0 = "AppletOrder=" $0
+        }
+        { print }
+        END {
+            if (split_panel != "") {
+                print "\n[Containments][" dock "]\nactivityId=\nformfactor=2\nimmutability=1\nlastScreen=0\nlocation=4\nplugin=org.kde.panel\nwallpaperplugin=org.kde.image"
+                print "\n[Containments][" dock "][General]\nAppletOrder=" start_id ";" apps_id
+                print dock, split_panel >"/dev/stderr"
+            }
+        }' "${LAYOUT}" "${LAYOUT}" 2>&1 >"${new}")"
+    if [[ -s "${new}" ]] && ! cmp -s "${new}" "${LAYOUT}" && [[ "${parts}" =~ ^([0-9]+\ [0-9]+)?$ ]]; then
+        cp -p "${LAYOUT}" "${STATE}/taskbar-before"
+        chmod --reference="${LAYOUT}" "${new}"
+        mv "${new}" "${LAYOUT}"
+        if [[ -n "${parts}" ]]; then
+            read -r dock tray <<<"${parts}"
+            for place in "${dock} 132" "${tray} 2"; do   # Qt's numbers for the centre and the right
+                read -r panel side <<<"${place}"
+                for setting in "alignment ${side}" "panelLengthMode 1" "floating 1"; do
+                    kwriteconfig6 --file "${VIEWS}" --group PlasmaViews --group "Panel ${panel}" --key "${setting% *}" "${setting#* }"
+                done
+            done
+        fi
+    else
+        rm -f "${new}"
+    fi
+fi
+
+echo "${VERSION}" >"${STAMP}"

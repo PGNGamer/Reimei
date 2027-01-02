@@ -1,62 +1,83 @@
 // Brings today's taskbar and wallpaper to a desktop that an earlier Reimei made.
 // The image build puts taskbar.js and this file into the folder of Plasma's
 // update scripts; Plasma runs each of those once for each user, at sign-in.
-// Only a taskbar that is still as it was set up is replaced. One that the user
-// rearranged, and a wallpaper they picked, stay as they are.
+//
+// The pieces that are there are changed in place, so everything the user set
+// stays: the pinned apps, the edge and the screen the taskbar is on, hiding, the
+// clock, the status icons. A taskbar with other widgets in it, and a wallpaper
+// the user picked, are not touched at all.
 
 (function () {
-    function types(panel) {
-        return panel.widgets().map(function (widget) { return widget.type; }).join(" ");
-    }
-    function only(panel, allowed) {
-        return panel.widgets().every(function (widget) { return allowed.indexOf(widget.type) >= 0; });
-    }
-    function pinned(panel) {
-        var found = null;
-        panel.widgets().forEach(function (widget) {
-            if (widget.type === "org.kde.plasma.icontasks") {
-                widget.currentConfigGroup = ["General"];
-                found = widget.readConfig("launchers", null);
-            }
-        });
-        return typeof found === "string" ? found.split(",").filter(Boolean) : found;
+    // With no screen on (a PC at a television that is off), Plasma cannot change a
+    // panel, and trying ends it. Take this script off the list of finished ones:
+    // it runs again at the next sign-in.
+    if (screenCount === 0) {
+        var updates = ConfigFile("plasmashellrc", "Updates");
+        updates.writeEntry("performed", String(updates.readEntry("performed")).split(",").filter(function (script) {
+            return !/\/reimei-look-\d+\.js$/.test(script);
+        }).join(","));
+        return;
     }
 
-    try {
-        var all = panels();
-        var apps = null;
-        var replace = false;
-        if (all.length === 2 && all.some(function (panel) { return types(panel) === "org.kde.plasma.kickoff org.kde.plasma.icontasks"; })
-            && all.some(function (panel) { return types(panel) === "org.kde.plasma.systemtray org.kde.plasma.digitalclock"; })) {
-            // Reimei's first dock and tray: keep what the user pinned
-            replace = true;
-            all.forEach(function (panel) { apps = apps || pinned(panel); });
-            if (!apps || apps.join() === "preferred://filemanager,preferred://browser,applications:steam.desktop,applications:reimei-task-manager.desktop") {
-                apps = reimeiApps;
+    function types(panel) {
+        return panel.widgets().map(function (widget) { return widget.type; }).sort().join(" ");
+    }
+    function find(panel, type) {
+        return panel.widgets().filter(function (widget) { return widget.type === type; })[0];
+    }
+    function glass(panel, height) {
+        panel.height = height;   // one that the user resized keeps its own height
+        if (panel.opacity === "adaptive") {
+            reimeiTry(panel, "opacity", "translucent");
+        }
+    }
+
+    // The Start button and the apps: add the trash, and today's apps where the
+    // user never changed the pinned ones (an empty list is the user's choice)
+    function renewDock(dock) {
+        var start = find(dock, "org.reimei.start");
+        var tasks = find(dock, "org.kde.plasma.icontasks");
+        tasks.currentConfigGroup = ["General"];
+        if (tasks.configKeys.indexOf("launchers") < 0 || String(tasks.readConfig("launchers", ""))
+                === "preferred://filemanager,preferred://browser,applications:steam.desktop,applications:reimei-task-manager.desktop") {
+            reimeiGroup(tasks, "General", { launchers: reimeiApps });
+        }
+        reimeiGroup(tasks, "General", { iconSpacing: 1 }, true);
+        if (knownWidgetTypes.indexOf("org.kde.plasma.trash") >= 0) {
+            dock.currentConfigGroup = ["General"];
+            var order = String(dock.readConfig("AppletOrder", "")).split(";").filter(Boolean);
+            if (order.indexOf(String(start.id)) < 0 || order.indexOf(String(tasks.id)) < 0) {
+                order = [start.id, tasks.id];
             }
-        } else if (all.length === 1 && all[0].location === "bottom" && types(all[0]).indexOf("org.kde.plasma.kickoff") === 0
-            && only(all[0], ["org.kde.plasma.kickoff", "org.kde.plasma.pager", "org.kde.plasma.icontasks", "org.kde.plasma.marginsseparator",
-                "org.kde.plasma.systemtray", "org.kde.plasma.digitalclock", "org.kde.plasma.showdesktop"])) {
-            // the standard panel, from before Reimei had its own
-            replace = true;
-            apps = pinned(all[0]);
-            apps = apps && apps.length > 0 ? apps : reimeiApps;
+            order.push(dock.addWidget("org.kde.plasma.trash").id);
+            dock.currentConfigGroup = ["General"];
+            dock.writeConfig("AppletOrder", order.join(";"));
         }
-        if (replace && reimeiTaskbar(apps)) {
-            all.forEach(function (panel) { panel.remove(); });
-        }
+        glass(dock, reimeiDockHeight);
+    }
+    function renewTray(tray) {
+        reimeiClock(find(tray, "org.kde.plasma.digitalclock"));
+        reimeiCorner(tray);
+        glass(tray, reimeiTrayHeight);
+    }
+
+    // /usr/libexec/reimei-look has changed the taskbar's pieces already, before
+    // Plasma started. Widgets must not be removed here, see there.
+    try {
+        panels().forEach(function (panel) {
+            if (types(panel) === "org.kde.plasma.icontasks org.reimei.start") {
+                renewDock(panel);
+            } else if (types(panel) === "org.kde.plasma.digitalclock org.kde.plasma.systemtray") {
+                renewTray(panel);
+            }
+        });
     } catch (error) {
         print("Reimei: the taskbar was left as it is: " + error);
     }
 
     try {
         desktops().forEach(function (desktop) {
-            if (desktop.wallpaperPlugin !== "org.kde.image") {
-                return;
-            }
-            desktop.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
-            var picture = String(desktop.readConfig("Image", ""));
-            if (picture === "" || /\/usr\/share\/wallpapers\/(Reimei|Next|Default)(\/|$)/.test(picture)) {
+            if (reimeiOwnPicture(desktop)) {
                 reimeiWallpaper(desktop);
             }
         });

@@ -28,7 +28,8 @@ PlasmoidItem {
         showFavoritesPlaceholder: false
 
         Component.onCompleted: {
-            // one list of pinned apps per user, whichever taskbar the button is on
+            // One list of pinned apps per user, whichever taskbar the button is on. Plasma
+            // shares it with its own menu: what was pinned there is pinned here as well.
             favoritesModel.initForClient("org.reimei.start.favorites");
             if (!Plasmoid.configuration.pinnedDone) {
                 if (favoritesModel.count < 1) {

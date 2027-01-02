@@ -11,6 +11,9 @@ PlasmoidItem {
     id: corner
 
     readonly property bool upright: Plasmoid.formFactor === PlasmaCore.Types.Vertical
+    // in languages written from the right, the strip is at the other end of the tray,
+    // and the clock is where the corner of the screen would be
+    readonly property bool mirrored: Application.layoutDirection === Qt.RightToLeft
     readonly property int thickness: Math.round(Kirigami.Units.gridUnit * 0.7)
 
     function toggle() {
@@ -36,8 +39,8 @@ PlasmoidItem {
             anchors {
                 fill: parent
                 topMargin: corner.upright ? 0 : -12
-                leftMargin: corner.upright ? -12 : 0
-                rightMargin: corner.upright ? -12 : -24
+                leftMargin: corner.upright ? -12 : (corner.mirrored ? -24 : 0)
+                rightMargin: corner.upright ? -12 : (corner.mirrored ? 0 : -24)
                 bottomMargin: corner.upright ? -24 : -12
             }
             hoverEnabled: true

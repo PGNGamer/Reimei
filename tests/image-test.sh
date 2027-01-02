@@ -640,8 +640,25 @@ chown ${TEST_USER}: "\${home}/.local/share/lutris/kept.txt"
 mkdir -p /var/lib/nokaze
 echo "finished: before the update" > /var/lib/nokaze/first-boot-apps.done
 echo "Steam at sign-in: \$(grep -m 1 '^Exec=' "\${home}/.config/autostart/steam.desktop" 2>/dev/null || echo not set)"
+echo "Wallpaper: \$(grep -hE '^(wallpaperplugin|Image)=' "\${home}/.config/plasma-org.kde.plasma.desktop-appletsrc" | sort -u | paste -sd ' ')"
 # where the second drive with games on it is
 findmnt --noheadings --output TARGET /dev/nvme0n1p1 | head -n 1 | tee /var/lib/reimei-test-drive
+# an own picture on the lock screen and on the sign-in screen, as System Settings
+# writes them, and one more app on the taskbar
+cp "\$(find /usr/share/wallpapers -name '*.jpg' -o -name '*.png' | head -n 1)" /var/lib/reimei-test-picture
+chmod 0644 /var/lib/reimei-test-picture
+for file in "\${home}/.config/kscreenlockerrc" /etc/plasmalogin.conf; do
+    printf '[Greeter][Wallpaper][org.kde.image][General]\nImage=file:///var/lib/reimei-test-picture\n' >> "\${file}"
+    chmod 0644 "\${file}"
+done
+chown ${TEST_USER}: "\${home}/.config/kscreenlockerrc"
+runuser -u ${TEST_USER} -- env XDG_RUNTIME_DIR="/run/user/\$(id -u ${TEST_USER})" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/\$(id -u ${TEST_USER})/bus" \
+    busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s '
+        panels().forEach(function (panel) { panel.widgets("org.kde.plasma.icontasks").forEach(function (tasks) {
+            tasks.currentConfigGroup = ["General"];
+            tasks.writeConfig("launchers", String(tasks.readConfig("launchers", "")).split(",").filter(Boolean).concat("applications:org.kde.kwrite.desktop"));
+            tasks.reloadConfig();
+        }); });'
 hostnamectl set-hostname reimei-test-pc
 hostname > /var/lib/reimei-test-hostname
 # one small app from Flathub, installed the way the app store does

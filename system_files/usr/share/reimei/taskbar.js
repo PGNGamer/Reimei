@@ -9,13 +9,21 @@
 
 function reimeiTry(object, property, value) {
     // newer and older Plasma versions know different panel settings
-    try { object[property] = value; } catch (error) { print("Reimei: panel has no " + property); }
+    if (!(property in object)) {
+        print("Reimei: panel has no " + property);
+        return;
+    }
+    try { object[property] = value; } catch (error) { print("Reimei: panel refused " + property + ": " + error); }
 }
 
-function reimeiGroup(widget, group, settings) {
+// "keep": leave out the settings that the widget already has
+function reimeiGroup(widget, group, settings, keep) {
     widget.currentConfigGroup = [group];
+    var present = keep ? widget.configKeys : [];
     for (var key in settings) {
-        widget.writeConfig(key, settings[key]);
+        if (present.indexOf(key) < 0) {
+            widget.writeConfig(key, settings[key]);
+        }
     }
 }
 
@@ -41,12 +49,13 @@ var reimeiApps = [
     "applications:reimei-task-manager.desktop"
 ];
 
-// Makes the taskbar. If anything fails, it takes away what it made and returns false.
-function reimeiTaskbar(apps) {
-    var dock = null;
-    var tray = null;
+var reimeiDockHeight = 64;   // room for icons of 48 pixels
+var reimeiTrayHeight = 48;   // one row of status icons, as high as the Windows taskbar
+
+// Each of these makes one piece; if it fails, it takes away what it made and throws.
+function reimeiMakeDock(apps) {
+    var dock = reimeiPanel("center", reimeiDockHeight);
     try {
-        dock = reimeiPanel("center", 64);   // room for icons of 48 pixels
         if (knownWidgetTypes.indexOf("org.reimei.start") >= 0) {
             dock.addWidget("org.reimei.start");
         } else {
@@ -56,24 +65,62 @@ function reimeiTaskbar(apps) {
         if (knownWidgetTypes.indexOf("org.kde.plasma.trash") >= 0) {
             dock.addWidget("org.kde.plasma.trash");
         }
+        return dock;
+    } catch (error) {
+        dock.remove();
+        throw error;
+    }
+}
 
-        tray = reimeiPanel("right", 48);    // one row of status icons, as high as the Windows taskbar
+function reimeiMakeTray() {
+    var tray = reimeiPanel("right", reimeiTrayHeight);
+    try {
         tray.addWidget("org.kde.plasma.systemtray");
-        reimeiGroup(tray.addWidget("org.kde.plasma.digitalclock"), "Appearance", {
-            showDate: true, dateDisplayFormat: 2, dateFormat: "shortDate",
-            // text of an ordinary size; by itself the clock grows with the taskbar
-            autoFontAndSize: false, fontSize: 11, fontWeight: 500
-        });
-        if (knownWidgetTypes.indexOf("org.reimei.corner") >= 0) {
-            tray.addWidget("org.reimei.corner");
-        }
+        reimeiClock(tray.addWidget("org.kde.plasma.digitalclock"));
+        reimeiCorner(tray);
+        return tray;
+    } catch (error) {
+        tray.remove();
+        throw error;
+    }
+}
+
+function reimeiClock(clock) {
+    reimeiGroup(clock, "Appearance", {
+        showDate: true, dateDisplayFormat: 2, dateFormat: "shortDate",
+        // text of an ordinary size; by itself the clock grows with the taskbar
+        autoFontAndSize: false, fontSize: 11, fontWeight: 500
+    }, true);
+}
+
+function reimeiCorner(tray) {
+    if (knownWidgetTypes.indexOf("org.reimei.corner") >= 0) {
+        tray.addWidget("org.reimei.corner");
+    }
+}
+
+// Makes the whole taskbar. If anything fails, nothing of it stays and it returns false.
+function reimeiTaskbar(apps) {
+    var dock = null;
+    try {
+        dock = reimeiMakeDock(apps);
+        reimeiMakeTray();
         return true;
     } catch (error) {
         print("Reimei: the taskbar could not be set up: " + error);
         try { if (dock) { dock.remove(); } } catch (ignored) { }
-        try { if (tray) { tray.remove(); } } catch (ignored) { }
         return false;
     }
+}
+
+// Does this desktop show a picture that came with the system, or none yet?
+function reimeiOwnPicture(desktop) {
+    if (desktop.wallpaperPlugin !== "org.kde.image") {
+        return false;
+    }
+    desktop.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
+    var picture = String(desktop.readConfig("Image", ""));
+    return picture === "" || /\/usr\/share\/wallpapers\/(Reimei|Next|Default)(\/|$)/.test(picture);
 }
 
 // The landscape that follows the time of day

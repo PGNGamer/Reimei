@@ -27,7 +27,8 @@ FocusScope {
     Layout.preferredWidth: Kirigami.Units.gridUnit * 34
     Layout.maximumWidth: Kirigami.Units.gridUnit * 34
     Layout.minimumHeight: Kirigami.Units.gridUnit * 20
-    Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 34, Screen.desktopAvailableHeight - Kirigami.Units.gridUnit * 2)
+    // on a low screen it ends above the dock (64 pixels and the gaps around it)
+    Layout.preferredHeight: Math.min(Kirigami.Units.gridUnit * 34, Screen.height - 64 - Kirigami.Units.gridUnit * 3)
     Layout.maximumHeight: Layout.preferredHeight
     focus: true
 
@@ -59,6 +60,47 @@ FocusScope {
         return false;
     }
 
+    // Plasma has these words in every language. In English, the ones Windows uses.
+    function word(name, english, ours) {
+        for (let i = 0; i < system.count; ++i) {
+            const entry = system.objectAt(i);
+            if (entry.favoriteId === name && entry.name && entry.name !== english) {
+                return entry.name;
+            }
+        }
+        return ours;
+    }
+
+    // Enter while the search is still running: the list shows what was found for
+    // the letters before. Wait for the real results, but not for long.
+    function launchFound() {
+        const text = search.text.trim().toLowerCase();
+        if (!host.results.querying || String(found.currentItem?.model.display ?? "").toLowerCase().includes(text)) {
+            launch(found.model, Math.max(0, found.currentIndex));
+        } else {
+            patience.restart();
+        }
+    }
+    function launchBest() {
+        patience.stop();
+        if (searching) {
+            launch(found.model, Math.max(0, found.currentIndex));
+        }
+    }
+    Timer {
+        id: patience
+        interval: 750
+        onTriggered: menu.launchBest()
+    }
+    Connections {
+        target: menu.host.results
+        enabled: patience.running
+        function onQueryFinished() {
+            patience.stop();
+            Qt.callLater(menu.launchBest);   // after the list has taken the results in
+        }
+    }
+
     // every opening starts the same way: pinned apps, empty search, ready to type
     Connections {
         target: menu.host
@@ -67,6 +109,9 @@ FocusScope {
                 menu.now = new Date();
                 search.forceActiveFocus(Qt.ShortcutFocusReason);
             } else {
+                patience.stop();
+                userMenu.close();
+                powerMenu.close();
                 search.clear();
                 menu.showAll = false;
                 pinnedGrid.currentIndex = -1;
@@ -96,6 +141,7 @@ FocusScope {
             required property int index
             required property var model
             readonly property string favoriteId: model.favoriteId ?? ""
+            readonly property string name: model.display ?? ""
         }
     }
     AppMenu {
@@ -289,7 +335,11 @@ FocusScope {
 
     // ---- the menu ----------------------------------------------------------
 
-    // letters typed anywhere in the menu go to the search
+    // letters typed anywhere in the menu go to the search (Delete has a "letter" too)
+    function isLetter(event) {
+        const code = event.text.length > 0 ? event.text.charCodeAt(0) : 0;
+        return code > 32 && !(code >= 127 && code < 160) && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier));
+    }
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
             if (menu.searching) {
@@ -300,7 +350,7 @@ FocusScope {
                 menu.close();
             }
             event.accepted = true;
-        } else if (event.key === Qt.Key_Backspace || (event.text.length > 0 && event.text.charCodeAt(0) > 32 && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)))) {
+        } else if (event.key === Qt.Key_Backspace || isLetter(event)) {
             search.forceActiveFocus(Qt.ShortcutFocusReason);
             if (event.key === Qt.Key_Backspace) {
                 search.remove(search.length - 1, search.length);
@@ -349,7 +399,10 @@ FocusScope {
                 placeholderTextColor: "#a9bccb"
                 color: "#ffffff"
                 focus: true
-                onTextChanged: menu.host.searchText = text
+                onTextChanged: {
+                    patience.stop();
+                    menu.host.searchText = text;
+                }
                 background: Rectangle {
                     radius: height / 2
                     color: "#c40b151e"
@@ -369,11 +422,12 @@ FocusScope {
                     const list = menu.searching ? found : (menu.showAll ? allList : pinnedGrid);
                     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                         if (menu.searching) {
-                            menu.launch(found.model, Math.max(0, found.currentIndex));
+                            menu.launchFound();
                         }
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Down || (event.key === Qt.Key_Tab && !menu.searching)) {
                         if (menu.searching) {
+                            patience.stop();
                             found.incrementCurrentIndex();
                         } else {
                             list.currentIndex = Math.max(0, list.currentIndex);
@@ -381,6 +435,7 @@ FocusScope {
                         }
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Up && menu.searching) {
+                        patience.stop();
                         found.decrementCurrentIndex();
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Escape) {
@@ -533,9 +588,9 @@ FocusScope {
                     id: userMenu
                     y: -height - 6
                     PC3.MenuItem { text: i18n("Account settings"); icon.name: "user-identity"; onClicked: { menu.close(); KCM.KCMLauncher.openSystemSettings("kcm_users"); } }
-                    PC3.MenuItem { text: i18n("Lock"); icon.name: "system-lock-screen"; onClicked: menu.act("lock-screen") }
-                    PC3.MenuItem { text: i18n("Switch user"); icon.name: "system-switch-user"; visible: menu.can("switch-user"); height: visible ? implicitHeight : 0; onClicked: menu.act("switch-user") }
-                    PC3.MenuItem { text: i18n("Sign out"); icon.name: "system-log-out"; onClicked: menu.act("logout") }
+                    PC3.MenuItem { text: menu.word("lock-screen", "Lock", i18n("Lock")); icon.name: "system-lock-screen"; onClicked: menu.act("lock-screen") }
+                    PC3.MenuItem { text: menu.word("switch-user", "Switch User", i18n("Switch user")); icon.name: "system-switch-user"; visible: menu.can("switch-user"); height: visible ? implicitHeight : 0; onClicked: menu.act("switch-user") }
+                    PC3.MenuItem { text: menu.word("logout", "Log Out", i18n("Sign out")); icon.name: "system-log-out"; onClicked: menu.act("logout") }
                 }
             }
             Item { Layout.fillWidth: true }
@@ -555,10 +610,10 @@ FocusScope {
                     id: powerMenu
                     x: parent.width - width
                     y: -height - 6
-                    PC3.MenuItem { text: i18n("Sleep"); icon.name: "system-suspend"; visible: menu.can("suspend"); height: visible ? implicitHeight : 0; onClicked: menu.act("suspend") }
-                    PC3.MenuItem { text: i18n("Hibernate"); icon.name: "system-suspend-hibernate"; visible: menu.can("hibernate"); height: visible ? implicitHeight : 0; onClicked: menu.act("hibernate") }
-                    PC3.MenuItem { text: i18n("Shut down"); icon.name: "system-shutdown"; onClicked: menu.act("shutdown") }
-                    PC3.MenuItem { text: i18n("Restart"); icon.name: "system-reboot"; onClicked: menu.act("reboot") }
+                    PC3.MenuItem { text: menu.word("suspend", "Sleep", i18n("Sleep")); icon.name: "system-suspend"; visible: menu.can("suspend"); height: visible ? implicitHeight : 0; onClicked: menu.act("suspend") }
+                    PC3.MenuItem { text: menu.word("hibernate", "Hibernate", i18n("Hibernate")); icon.name: "system-suspend-hibernate"; visible: menu.can("hibernate"); height: visible ? implicitHeight : 0; onClicked: menu.act("hibernate") }
+                    PC3.MenuItem { text: menu.word("shutdown", "Shut Down", i18n("Shut down")); icon.name: "system-shutdown"; onClicked: menu.act("shutdown") }
+                    PC3.MenuItem { text: menu.word("reboot", "Restart", i18n("Restart")); icon.name: "system-reboot"; onClicked: menu.act("reboot") }
                 }
             }
         }

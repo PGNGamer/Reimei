@@ -204,6 +204,10 @@ def bin_(full):
             + line("M105 110l5 54M128 110v54M151 110l-5 54", "#4d6679", 8) + sheet(58, 76, 140, 16, 8, g("paper")) + ("" if full else line("M108 72v-6a8 8 0 0 1 8-8h24a8 8 0 0 1 8 8v6", "#c7d8e4", 9)))
 
 
+# A name here also answers for every longer one that begins with it and a hyphen:
+# KDE looks for "kate-symbolic" and takes this theme's "kate" before it asks Breeze.
+# build_files/build.sh therefore links in the longer names that Breeze has itself
+# (the pages of System Settings, symbolic pictures in the tray).
 APPS = {
     # what it is: (picture, names programs ask for)
     "System Settings": (sliders(), ["systemsettings", "preferences-system"]),
@@ -236,8 +240,9 @@ APPS = {
     "Updates": (update(), ["system-software-update"]),
 }
 PLACES = {
-    "Trash, empty": (bin_(False), ["user-trash"]),
-    "Trash, with something in it": (bin_(True), ["user-trash-full"]),
+    # the dock asks for the "symbolic" ones and is to show these
+    "Trash, empty": (bin_(False), ["user-trash", "user-trash-symbolic"]),
+    "Trash, with something in it": (bin_(True), ["user-trash-full", "user-trash-full-symbolic"]),
 }
 
 

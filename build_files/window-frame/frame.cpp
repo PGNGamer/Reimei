@@ -13,7 +13,7 @@
 #include <cmath>
 #include <vector>
 
-K_PLUGIN_FACTORY_WITH_JSON(ReimeiFrameFactory, "frame.json", registerPlugin<Reimei::Frame>();)
+K_PLUGIN_FACTORY_WITH_JSON(ReimeiFrameFactory, "frame.json", registerPlugin<Reimei::Frame>(); registerPlugin<Reimei::Button>();)
 
 namespace Reimei
 {
@@ -31,6 +31,7 @@ constexpr qreal ButtonWidth = 27; // what can be clicked; the bead in it is smal
 constexpr qreal BeadSize = 14;
 constexpr qreal SideRoom = 8;
 constexpr int ResizeRoom = 8;
+constexpr qreal AloneSize = 21; // a button by itself: the bead with the ring around it
 
 // Daybreak: open sky, the logo's blue, first light
 const QColor Sky(0x8f, 0xd6, 0xf5);
@@ -190,13 +191,24 @@ qreal Frame::titleHeight() const
     return KDecoration3::snapToPixelGrid(std::max(TitleBarMin, text), window()->nextScale());
 }
 
+// A window rule can ask for the shadow without the title bar
+bool Frame::hasBar() const
+{
+    return style() != KDecoration3::Style::Shadow;
+}
+
+void Frame::layoutLater()
+{
+    QTimer::singleShot(0, this, [this] { layoutFrame(); });
+}
+
 bool Frame::init()
 {
     m_left = new KDecoration3::DecorationButtonGroup(KDecoration3::DecorationButtonGroup::Position::Left, this, &Button::create);
     m_right = new KDecoration3::DecorationButtonGroup(KDecoration3::DecorationButtonGroup::Position::Right, this, &Button::create);
 
     const auto relayout = [this] { layoutFrame(); };
-    const auto later = [this] { QTimer::singleShot(0, this, [this] { layoutFrame(); }); };
+    const auto later = [this] { layoutLater(); };
     const auto s = settings();
     connect(s.get(), &KDecoration3::DecorationSettings::fontChanged, this, relayout);
     connect(s.get(), &KDecoration3::DecorationSettings::reconfigured, this, later);
@@ -225,7 +237,7 @@ bool Frame::init()
 void Frame::layoutFrame()
 {
     const qreal scale = window()->nextScale();
-    const qreal top = titleHeight();
+    const qreal top = hasBar() ? titleHeight() : 0;
     setBorders(QMarginsF(0, top, 0, 0));
 
     // The frame has no visible border; a few pixels around it still resize the window
@@ -235,12 +247,12 @@ void Frame::layoutFrame()
     setResizeOnlyBorders(QMarginsF(sides, ends, sides, window()->isShaded() ? 0 : ends));
 
     // Inside the title bar, a narrow strip at the top resizes as well
-    const qreal strip = touches(Qt::TopEdge) ? 0 : KDecoration3::snapToPixelGrid(3, scale);
+    const qreal strip = !hasBar() || touches(Qt::TopEdge) ? 0 : KDecoration3::snapToPixelGrid(3, scale);
     setTitleBar(QRectF(0, strip, window()->width(), top - strip));
 
-    // KWin cuts the program's own picture to the bottom corners
+    // KWin cuts the program's own picture to the corners that it reaches
     const qreal r = KDecoration3::snapToPixelGrid(radius(), scale);
-    setBorderRadius(KDecoration3::BorderRadius(0, 0, r, r));
+    setBorderRadius(hasBar() ? KDecoration3::BorderRadius(0, 0, r, r) : KDecoration3::BorderRadius(r));
     setOpaque(isMaximized());
 
     if (isMaximized()) {
@@ -262,6 +274,13 @@ void Frame::layoutButtons()
     const auto place = [&](KDecoration3::DecorationButtonGroup *group, bool right) {
         const auto buttons = group->buttons();
         if (buttons.isEmpty()) {
+            return;
+        }
+        if (!hasBar()) {
+            for (KDecoration3::DecorationButton *button : buttons) {
+                button->setEnabled(false);
+                button->setGeometry(QRectF());
+            }
             return;
         }
         for (KDecoration3::DecorationButton *button : buttons) {
@@ -317,7 +336,7 @@ void Frame::updateShadow()
 void Frame::paint(QPainter *painter, const QRectF &repaintArea)
 {
     const QRectF bar(0, 0, size().width(), borderTop());
-    if (!bar.intersects(repaintArea)) {
+    if (!hasBar() || !bar.intersects(repaintArea)) {
         return;
     }
     const ColorGroup group = isActive() ? ColorGroup::Active : ColorGroup::Inactive;
@@ -363,8 +382,9 @@ void Frame::paint(QPainter *painter, const QRectF &repaintArea)
 
 // ---------------------------------------------------------------- the buttons
 
-Button::Button(DecorationButtonType type, Frame *frame, QObject *parent)
-    : DecorationButton(type, frame, parent)
+Button::Button(DecorationButtonType type, KDecoration3::Decoration *decoration, QObject *parent)
+    : DecorationButton(type, decoration, parent)
+    , m_frame(qobject_cast<Frame *>(decoration))
     , m_hover(new QVariantAnimation(this))
 {
     m_hover->setStartValue(0.0);
@@ -372,14 +392,28 @@ Button::Button(DecorationButtonType type, Frame *frame, QObject *parent)
     m_hover->setDuration(110);
     m_hover->setEasingCurve(QEasingCurve::OutCubic);
     connect(m_hover, &QVariantAnimation::valueChanged, this, [this] { update(); });
-    connect(this, &DecorationButton::hoveredChanged, this, [this, frame](bool hovered) {
+    connect(this, &DecorationButton::hoveredChanged, this, [this](bool hovered) {
         m_hover->setDirection(hovered ? QAbstractAnimation::Forward : QAbstractAnimation::Backward);
         if (m_hover->state() != QAbstractAnimation::Running) {
             m_hover->start();
         }
-        frame->buttonHoverChanged();
+        if (m_frame) {
+            m_frame->buttonHoverChanged();
+        }
     });
     setGeometry(QRectF(0, 0, ButtonWidth, TitleBarMin));
+}
+
+Button::Button(QObject *parent, const QVariantList &args)
+    : Button(args.value(0).value<DecorationButtonType>(), args.value(1).value<KDecoration3::Decoration *>(), parent)
+{
+    m_alone = true;
+}
+
+// In a window that is not in use the buttons are quiet, until the mouse is on them
+bool Button::isAwake() const
+{
+    return m_frame->isActive() || m_frame->buttonsHovered() || isHovered();
 }
 
 KDecoration3::DecorationButton *Button::create(DecorationButtonType type, KDecoration3::Decoration *decoration, QObject *parent)
@@ -418,7 +452,7 @@ KDecoration3::DecorationButton *Button::create(DecorationButtonType type, KDecor
     default:
         break;
     }
-    connect(button, &DecorationButton::visibilityChanged, frame, [frame] { frame->update(); });
+    connect(button, &DecorationButton::visibilityChanged, frame, [frame] { frame->layoutLater(); });
     return button;
 }
 
@@ -442,11 +476,11 @@ QColor Button::beadColor() const
 
 void Button::paint(QPainter *painter, const QRectF &repaintArea)
 {
-    if (!isVisible() || !geometry().intersects(repaintArea)) {
+    if (!m_frame || !isVisible() || !geometry().intersects(repaintArea)) {
         return;
     }
     const QRectF room = geometry().adjusted(m_roomLeft, 0, -m_roomRight, 0);
-    const qreal grow = m_hover->state() == QAbstractAnimation::Running ? m_hover->currentValue().toReal() : (isHovered() ? 1 : 0);
+    const qreal grow = m_hover->state() == QAbstractAnimation::Running && !m_alone ? m_hover->currentValue().toReal() : (isHovered() ? 1 : 0);
     const qreal side = BeadSize + 2 * grow - (isPressed() ? 1 : 0);
     const qreal scale = decoration()->window()->scale();
     const QPointF centre(KDecoration3::snapToPixelGrid(room.center().x(), scale), KDecoration3::snapToPixelGrid(room.center().y(), scale));
@@ -454,6 +488,12 @@ void Button::paint(QPainter *painter, const QRectF &repaintArea)
 
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
+    if (m_alone) { // as large as the room it is given
+        const qreal size = std::min(room.width(), room.height()) / AloneSize;
+        painter->translate(centre);
+        painter->scale(size, size);
+        painter->translate(-centre);
+    }
     if (type() == DecorationButtonType::Menu) {
         const QRectF icon(centre.x() - 8, centre.y() - 8, 16, 16);
         decoration()->window()->icon().paint(painter, icon.toRect());
@@ -466,12 +506,9 @@ void Button::paint(QPainter *painter, const QRectF &repaintArea)
 
 void Button::paintBead(QPainter *painter, const QRectF &bead) const
 {
-    const auto *frame = static_cast<const Frame *>(decoration());
-    // In a window that is not in use the buttons are quiet, until the mouse is on them
-    const bool awake = frame->isActive() || frame->buttonsHovered();
     QColor color = beadColor();
     painter->setPen(Qt::NoPen);
-    if (!isEnabled() || !awake) {
+    if (!isEnabled() || !isAwake()) {
         const QColor text = decoration()->window()->color(ColorGroup::Inactive, ColorRole::Foreground);
         painter->setBrush(withAlpha(text, isEnabled() ? .26 : .14));
         painter->drawEllipse(bead);
@@ -494,13 +531,11 @@ void Button::paintBead(QPainter *painter, const QRectF &bead) const
 
 void Button::paintSign(QPainter *painter, const QRectF &bead) const
 {
-    const auto *frame = static_cast<const Frame *>(decoration());
-    const bool awake = frame->isActive() || frame->buttonsHovered();
-    if (!awake) {
+    if (!isAwake()) {
         return;
     }
     // Always there, so the buttons never depend on colour alone; clearer with the mouse near
-    const qreal strength = frame->buttonsHovered() ? .92 : .58;
+    const qreal strength = m_frame->buttonsHovered() || isHovered() ? .92 : .58;
     QPen pen(withAlpha(Ink, isEnabled() ? strength : .3), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
     painter->setPen(pen);
     painter->setBrush(Qt::NoBrush);

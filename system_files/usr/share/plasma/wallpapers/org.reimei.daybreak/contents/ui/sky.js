@@ -1,6 +1,7 @@
 // When the sky looks how. Plain local time, no location and no network:
 // the length of the day comes from the season, and the clock's own summer
-// time tells which half of the world the PC is in.
+// time tells which half of the world the PC is in. Where the clock has no summer
+// time, the country of the language setting has to tell.
 .pragma library
 
 const names = ["night", "firstlight", "daybreak", "morning", "noon", "afternoon", "sunset", "dusk"];
@@ -14,15 +15,30 @@ const sun = {
 };
 const horizon = 0.66;
 
+const southern = ["AO", "AR", "AU", "BO", "BR", "BW", "FJ", "ID", "LS", "MG", "MW", "MZ", "NA", "NZ", "PE", "PG", "PY", "SZ", "TL", "TZ", "UY", "ZA", "ZM", "ZW"];
+
+// How many hours the sun rises earlier on the longest day, below zero where that
+// is in December. Smaller without summer time: most such places are near the equator.
+function swing(january, july) {
+    if (january !== july) {
+        return january > july ? -1.15 : 1.15;
+    }
+    const country = Qt.locale().name.split("_")[1] ?? "";
+    if (southern.includes(country) || january === -180) {   // (Brazil, Argentina, Uruguay)
+        return -0.6;
+    }
+    // time zones that both halves share, with a language that does not tell: no seasons
+    return [-300, -240, 120, 600].includes(january) && ["", "US", "GB"].includes(country) ? 0 : 0.6;
+}
+
 function day(now) {
     const january = -new Date(now.getFullYear(), 0, 1).getTimezoneOffset();
     const july = -new Date(now.getFullYear(), 6, 1).getTimezoneOffset();
     const summerTime = (-now.getTimezoneOffset() - Math.min(january, july)) / 60;
-    const south = january > july;
-    // longest day at the solstice; a smaller swing where there is no summer time to go by
+    // longest day at the solstice
     const dayOfYear = (now - new Date(now.getFullYear(), 0, 0)) / 86400000;
-    const season = Math.cos((dayOfYear - 172) / 365.25 * 2 * Math.PI) * (south ? -1 : 1);
-    const half = 6 + season * (january === july ? 0.6 : 1.15);
+    const season = Math.cos((dayOfYear - 172) / 365.25 * 2 * Math.PI);
+    const half = 6 + season * swing(january, july);
     const noon = 12 + Math.max(0, Math.min(1, summerTime));
     return { rise: noon - half, noon: noon, set: noon + half };
 }

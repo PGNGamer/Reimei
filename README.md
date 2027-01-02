@@ -105,7 +105,7 @@ The logo is drawn by `tools/make-logo.py`: a faceted halo rising over a horizon,
 python3 tools/make-logo.py        # the logo itself (needs fonttools, cairosvg, Noto Sans CJK JP)
 python3 tools/make-branding.py    # boot logo, icons, wallpapers, colours (needs Pillow, NumPy)
 python3 tools/make-font.py        # the font (needs fonttools, skia-pathops); only after changing a letter
-python3 tools/make-theme.py       # the panel style; only after changing it
+python3 tools/make-theme.py       # the panel style; only after changing it or the colours
 python3 tools/make-icons.py       # the app icons; only after changing one
 python3 tools/make-daybreak.py    # the landscape; only after changing it (needs Pillow, NumPy)
 python3 tools/make-setup-page.py  # the setup and installer pages, which carry the font (needs fonttools, brotli)
@@ -202,7 +202,7 @@ sudo bootc switch ghcr.io/pgngamer/reimei-nvidia-legacy:latest
 | Apps installed on first boot | `system_files/usr/share/reimei/flatpaks.list` |
 | Programs built into the system itself | add a `dnf5 install -y <package>` line to `build_files/base.sh` |
 | The taskbar, Start menu, window frame, icons or Daybreak | the files in the table under "The Reimei look" |
-| The logo, still wallpapers or colours | `tools/make-logo.py` and `tools/make-branding.py`, then run the three scripts under "The Reimei look" |
+| The logo, still wallpapers or colours | `tools/make-logo.py` and `tools/make-branding.py`, for other colours also the ones at the top of `tools/make-theme.py`. Then run `make-logo.py`, `make-branding.py`, `make-theme.py` and `make-setup-page.py`, in that order |
 | Any other system file or setting | put the file under `system_files/` at the path it should have on the PC |
 | The Fedora release it is built on | `BASE_IMAGE` in `Containerfile`, and `FEDORA_VERSION` in `.github/workflows/build-disk.yml` for the installer. Raise the two together. |
 | How often PCs look for updates | `system_files/usr/lib/systemd/system/reimei-update.timer` |

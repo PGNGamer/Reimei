@@ -204,6 +204,15 @@ kwriteconfig6 --file /etc/xdg/plasmarc --group Theme --key name reimei
 test -f /usr/share/plasma/desktoptheme/reimei/metadata.json
 kwriteconfig6 --file /etc/xdg/kdeglobals --group Icons --key Theme reimei
 test -f /usr/share/icons/reimei/index.theme
+# Reimei's "kate" would also answer for Breeze's "kate-symbolic" (see
+# tools/make-icons.py). Link in the longer names that Breeze has itself.
+for picture in /usr/share/icons/reimei/scalable/*/*.svg; do
+    while IFS= read -r longer; do
+        link="${picture%/*}/${longer##*/}"
+        if [[ ! -e "${link}" ]]; then ln -s "${longer}" "${link}"; fi
+    done < <(find -L /usr/share/icons/breeze-dark -name "$(basename "${picture}" .svg)-*.svg" -type f | sort -t / -k 7,7nr)
+done
+test -L /usr/share/icons/reimei/scalable/apps/preferences-system-network.svg   # System Settings would show one picture for every page
 
 # Windows: Reimei's own frame, with the buttons where Windows has them. Windows
 # shrink into the dock when they are minimized, and the top left corner of the
@@ -320,6 +329,7 @@ if [[ -f "${LOGIN_DEFAULTS}" ]]; then
     kwriteconfig6 --file "${LOGIN_DEFAULTS}" --group Greeter --key WallpaperPluginId org.reimei.daybreak
     chmod 0644 "${LOGIN_DEFAULTS}"
 fi
+systemctl enable reimei-sign-in-picture.service   # an owner's own picture stays
 
 # "About this System" page
 kwriteconfig6 --file /etc/xdg/kcm-about-distrorc --group General --key LogoPath /usr/share/pixmaps/reimei-logo.png

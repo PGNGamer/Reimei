@@ -10,7 +10,8 @@ function place(window) {
     if (!spot || spot.width > 0.9) {
         return null;
     }
-    return { left: spot.x < 0.25, tall: spot.height > 0.9, top: spot.y < 0.25 };
+    // by its middle, because the line between two snapped windows can be moved
+    return { left: spot.x + spot.width / 2 < 0.5, tall: spot.height > 0.9, top: spot.y + spot.height / 2 < 0.5 };
 }
 
 function current() {
@@ -27,7 +28,7 @@ function up() {
     if (spot && spot.tall) {
         spot.left ? workspace.slotWindowQuickTileTopLeft() : workspace.slotWindowQuickTileTopRight();
     } else if (spot && !spot.top) {
-        spot.left ? workspace.slotWindowQuickTileLeft() : workspace.slotWindowQuickTileRight();
+        workspace.slotWindowQuickTileTop();      // from a lower quarter back to the half
     } else if (window.maximizable && window.maximizeMode !== MAXIMIZED) {
         window.setMaximize(true, true);
     }
@@ -44,7 +45,7 @@ function down() {
     } else if (spot && spot.tall) {
         spot.left ? workspace.slotWindowQuickTileBottomLeft() : workspace.slotWindowQuickTileBottomRight();
     } else if (spot && spot.top) {
-        spot.left ? workspace.slotWindowQuickTileLeft() : workspace.slotWindowQuickTileRight();
+        workspace.slotWindowQuickTileBottom();   // from an upper quarter back to the half
     } else if (window.minimizable) {
         window.minimized = true;
     }
