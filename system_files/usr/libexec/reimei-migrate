@@ -37,6 +37,11 @@ for file in "${ROOT}"/etc/sddm.conf.d/*steamos* "${ROOT}"/etc/sddm.conf.d/*holo*
     remove "${file}"
 done
 
+# Settings the earlier base put into the Flathub version of Firefox
+for file in "${ROOT}"/var/lib/flatpak/extension/org.mozilla.firefox.systemconfig/*/*/defaults/pref/*bazzite*.js; do
+    remove "${file}"
+done
+
 # Services the earlier base switched on that no longer exist: only the links
 # are left, and each one is a "unit not found" line at every start
 while IFS= read -r link; do
