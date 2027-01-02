@@ -91,8 +91,11 @@ system_checks() {
     fi
     check "this PC may start new versions (Secure Boot)" /usr/libexec/reimei-secure-boot-check
     note "kernel signed by: $(cat /usr/share/reimei/kernel-signer 2>&1)"
-    # "off": this virtual PC has no Secure Boot, and the certificate is there
-    is "Secure Boot key set-up" "$(/usr/libexec/reimei-secure-boot-key status 2>&1)" "off"
+    # "off": this virtual PC has no Secure Boot, and the certificate is there.
+    # "enrolled": it has, and the installer asked for the key.
+    line="$(/usr/libexec/reimei-secure-boot-key status 2>&1)"
+    if [[ "${line}" == off || "${line}" == enrolled ]]; then ok "Secure Boot key set-up: ${line}"; else bad "Secure Boot key set-up: ${line}"; fi
+    if [[ "$(uname -r)" == *.reimei* ]]; then ok "Reimei's own kernel: $(uname -r)"; else bad "not Reimei's own kernel: $(uname -r)"; fi
     line=" $(cat /proc/cmdline) "
     if [[ "${line}" == *" rhgb "* && "${line}" == *" quiet "* ]]; then ok "the boot options ask for Reimei's boot screen"; else bad "the boot options do not ask for the boot screen"; fi
     check "KDE's welcome window is not in the system" bash -c '! command -v plasma-welcome'

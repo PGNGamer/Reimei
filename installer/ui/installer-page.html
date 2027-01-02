@@ -366,6 +366,9 @@ h1 em { font-style: normal; background: linear-gradient(90deg, var(--deep), var(
 .stages li.done { color: var(--text); }
 .stages li.done::before { border-color: var(--ok); background: var(--ok); }
 .detail { margin: 0; min-height: 1.5em; max-width: 720px; color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
+.key { display: grid; gap: 22px; justify-items: center; }
+.key[hidden] { display: none; }
+.key ol { margin: 0; padding: 16px 26px 16px 44px; display: grid; gap: 8px; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
 .failed { display: grid; gap: 14px; justify-items: center; max-width: 820px; }
 .failed[hidden] { display: none; }
 .failed pre { margin: 0; max-height: 210px; overflow: auto; text-align: left; white-space: pre-wrap; font-size: 12.5px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; width: 100%; }
@@ -494,6 +497,16 @@ html.stopped .orbit .run { display: none; }
           <li>Finishing</li>
         </ol>
         <p class="detail" id="detail" role="status" data-in style="--i:6"> </p>
+        <div class="key" id="key" hidden>
+          <ol>
+            <li>Choose <b>Enroll MOK</b></li>
+            <li>Choose <b>Continue</b></li>
+            <li>Choose <b>Yes</b></li>
+            <li>Type the password <b>reimei</b> and press Enter. Nothing shows while you type.</li>
+            <li>Choose <b>Reboot</b></li>
+          </ol>
+          <button class="btn primary" id="restart-key" type="button">Restart the PC</button>
+        </div>
         <div class="failed" id="failed" hidden>
           <pre id="failed-lines"></pre>
           <div class="row">
@@ -655,6 +668,11 @@ html.stopped .orbit .run { display: none; }
       $("#t5").textContent = "Reimei is installed";
       $("#handover").textContent = "The PC is restarting. Unplug the installer drive when the screen goes dark. Reimei then asks you to create your account.";
       $("#detail").textContent = " ";
+      if (msg.secure_boot) {
+        $("#handover").textContent = "One more thing: this PC has Secure Boot on and has to be told once to trust Reimei. Unplug the installer drive when the screen goes dark. A blue screen then appears. Use the arrow keys and Enter there. It helps to take a picture of these steps.";
+        $("#stages").hidden = true; $("#detail").hidden = true;
+        $("#key").hidden = false; $("#restart-key").focus({ preventScroll: true });
+      }
     } else if (msg.type === "failed") {
       document.documentElement.classList.add("stopped");
       $("#work-eyebrow").textContent = "Stopped";
@@ -670,6 +688,7 @@ html.stopped .orbit .run { display: none; }
   }
   $("#fallback").addEventListener("click", () => send("fallback"));
   $("#restart").addEventListener("click", () => send("restart"));
+  $("#restart-key").addEventListener("click", () => send("restart"));
 
   // ---- preview only: example drives, nothing is changed ---------------------------------------
   function preview(action) {
@@ -688,7 +707,7 @@ html.stopped .orbit .run { display: none; }
       const lines = ["Configuring storage", "Creating btrfs on /dev/sda3", "Deployment starting: /run/install/repo/Reimei", "Deployment complete", "Installing boot loader", "Configuring installed system", "Storing configuration files and kickstarts"];
       const stage = [0, 0, 1, 1, 2, 2, 3];
       lines.forEach((detail, i) => setTimeout(() => receive({ type: "progress", stage: stage[i], detail }), 900 * (i + 1)));
-      setTimeout(() => receive(/[?&]fail\b/.test(location.search) ? { type: "failed", code: "1", lines: ["Example: the installer could not write to the drive."] } : { type: "done" }), 900 * (lines.length + 1));
+      setTimeout(() => receive(/[?&]fail\b/.test(location.search) ? { type: "failed", code: "1", lines: ["Example: the installer could not write to the drive."] } : { type: "done", secure_boot: /[?&]key\b/.test(location.search) }), 900 * (lines.length + 1));
     } else if (action === "fallback" || action === "restart") {
       $("#handover").textContent = "This is a preview, so that button does nothing here.";
     } else if (action === "standard") {

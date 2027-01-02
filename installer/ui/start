@@ -83,6 +83,12 @@ show_screens() {
             echo "${code}" >"${RUN}/anaconda.exit"
             if ((code == 0)); then
                 sleep 5   # time for the screen to say it is done
+                # With Secure Boot on, the screen explains what to do on the blue
+                # screen that comes next, and restarts when the person is ready
+                if [[ -e "${RUN}/secure-boot" ]]; then
+                    log "waiting for the person to restart (Secure Boot)"
+                    while kill -0 "${app_pid}" 2>/dev/null; do sleep 1; done
+                fi
                 log "restarting"
                 systemctl --no-wall reboot
                 sleep 120

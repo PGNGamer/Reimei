@@ -191,9 +191,11 @@ sudo bootc switch ghcr.io/pgngamer/reimei-nvidia-legacy:latest
 
 ### Secure Boot
 
-- **AMD and Intel graphics:** Secure Boot can stay on. The image uses Fedora's kernel, which is signed with a key PCs already trust.
-- **NVIDIA graphics:** Secure Boot can stay on once the PC was told to trust Reimei's key, because the NVIDIA driver's kernel part is compiled and signed during Reimei's build. Until then the kernel refuses to load it, and the screen runs on a basic driver that is too slow for games. Switching Secure Boot off in the BIOS works as well.
-- **Adding the key, once for each PC:** Reimei shows a message with a "Set it up" button when it is needed, and the steps are explained there. Without the desktop: `sudo /usr/libexec/reimei-secure-boot-key enroll`, restart, press a key on the blue screen, then Enroll MOK, Continue, Yes, the password `reimei`, Reboot.
+Reimei's kernel and the NVIDIA driver are signed with Reimei's own key. A PC with Secure Boot on has to be told once to trust it. With Secure Boot off nothing is needed.
+
+- **A new PC:** the installer asks for the key and shows the steps on its last screen. At the first start a blue screen appears: Enroll MOK, Continue, Yes, the password `reimei`, Reboot.
+- **A PC that already has Reimei** keeps the version it has until it trusts the key. Reimei shows a message with a "Set it up" button. Without the desktop: `sudo /usr/libexec/reimei-secure-boot-key enroll`, restart, then the same steps on the blue screen.
+- **A PC that still has a version from before 2 January 2027** does not know about the key and would take the new version all the same. Switch Secure Boot off before updating it, or start the earlier version from the boot menu.
 - **The key itself:** the public half is `kernel/secure-boot/reimei.pem`. The private half is the repository secret `REIMEI_SECURE_BOOT_KEY`; pull requests do not get it and sign with a throwaway key, and such images are never published.
 - **If a version cannot start with Secure Boot on** (an image says whose key its kernel is signed with in its `org.reimei.kernel-signer` label), a PC that has it on does not download that version. It keeps running the one it has, its apps are still updated, and the user gets a message about it.
 

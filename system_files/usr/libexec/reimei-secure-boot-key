@@ -55,7 +55,10 @@ enroll() {
     hash="$(mktemp)" || return 1
     if ${MOKUTIL} --generate-hash="${PASSWORD}" > "${hash}" && ${MOKUTIL} --import "${CERTIFICATE}" --hash-file "${hash}"; then
         rm -f "${hash}"
-        echo "Restart the PC. On the blue screen press a key, then choose Enroll MOK, Continue, Yes, type ${PASSWORD} and choose Reboot."
+        # The blue screen stays until somebody is there, instead of going away after
+        # 10 seconds: without the key a PC may not be able to start
+        ${MOKUTIL} --timeout -1 || :
+        echo "Restart the PC. On the blue screen choose Enroll MOK, Continue, Yes, type ${PASSWORD} and choose Reboot."
         return 0
     fi
     rm -f "${hash}"
@@ -65,10 +68,10 @@ enroll() {
 guide() {
     local title="Secure Boot"
     kdialog --title "${title}" --icon reimei-logo --yes-label "Continue" --no-label "Not now" --yesno \
-        "<p>This PC has Secure Boot on: it only starts software it was told to trust. To get Reimei's newest versions and its graphics driver, the PC has to be told once to trust Reimei.</p><p>After a restart a blue screen appears. You have 10 seconds to press a key there. Then choose:</p><ol><li><b>Enroll MOK</b></li><li><b>Continue</b></li><li><b>Yes</b></li><li>type the password <b>${PASSWORD}</b> (nothing shows while you type) and press Enter</li><li><b>Reboot</b></li></ol><p>Write these down or take a picture of them. If the blue screen goes away before you press a key, nothing changes and you can do this again.</p>" || return 0
+        "<p>This PC has Secure Boot on: it only starts software it was told to trust. To get Reimei's newest versions and its graphics driver, the PC has to be told once to trust Reimei.</p><p>After a restart a blue screen appears. Choose there, with the arrow keys and Enter:</p><ol><li><b>Enroll MOK</b></li><li><b>Continue</b></li><li><b>Yes</b></li><li>type the password <b>${PASSWORD}</b> (nothing shows while you type) and press Enter</li><li><b>Reboot</b></li></ol><p>Write these down or take a picture of them.</p>" || return 0
     if pkexec /usr/libexec/reimei-secure-boot-key enroll; then
         if kdialog --title "${title}" --icon reimei-logo --yes-label "Restart now" --no-label "Later" --yesno \
-            "<p>Ready. At the next start: press a key on the blue screen, then <b>Enroll MOK</b>, <b>Continue</b>, <b>Yes</b>, password <b>${PASSWORD}</b>, <b>Reboot</b>.</p>"; then
+            "<p>Ready. On the blue screen at the next start: <b>Enroll MOK</b>, <b>Continue</b>, <b>Yes</b>, password <b>${PASSWORD}</b>, <b>Reboot</b>.</p>"; then
             # Plasma's own restart, so open programs can still ask about unsaved work
             busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logoutAndReboot
         fi
