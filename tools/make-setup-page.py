@@ -3,20 +3,18 @@
 
     python3 tools/make-setup-page.py
 
-Embeds the fonts (Inter and Inter Display, SIL Open Font License) so the pages
-look the same with no internet, and writes, for each page, the full document and a
+Embeds the system font (Reimei Sans, made by tools/make-font.py) so the pages look
+the same on the installer USB, where that font is not installed, and writes, for each page, the full document and a
 copy that opens in any web browser:
     branding/setup/setup-page.html      -> system_files/usr/share/nokaze/setup/index.html, branding/setup/preview.html
     installer/ui/installer-page.html    -> installer/ui/index.html, installer/ui/preview.html
 
-Needs Python 3 with fonttools and brotli (pip install fonttools brotli) and the
-Inter fonts installed, or their paths in the INTER_DIR environment variable.
+Needs Python 3 with fonttools and brotli (pip install fonttools brotli).
 """
 
 import base64
 import io
 import json
-import os
 from pathlib import Path
 
 from fontTools import subset
@@ -24,11 +22,11 @@ from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "branding/setup/setup-page.html"
-INTER_DIR = Path(os.environ.get("INTER_DIR", "/usr/share/fonts/opentype/inter"))
+FONT_DIR = ROOT / "system_files/usr/share/fonts/reimei-sans"
 FACES = [
-    ("Reimei Display", 300, "InterDisplay-Light.otf"),
-    ("Reimei Text", 400, "Inter-Regular.otf"),
-    ("Reimei Text", 500, "Inter-Medium.otf"),
+    ("Reimei Display", 300, "ReimeiSans-Light.ttf"),
+    ("Reimei Text", 400, "ReimeiSans-Regular.ttf"),
+    ("Reimei Text", 500, "ReimeiSans-Medium.ttf"),
 ]
 # Basic Latin, Latin-1 and the few punctuation marks the page uses
 UNICODES = list(range(0x20, 0x7F)) + list(range(0xA0, 0x100)) + [0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026, 0xB7]
@@ -37,8 +35,8 @@ UNICODES = list(range(0x20, 0x7F)) + list(range(0xA0, 0x100)) + [0x2013, 0x2014,
 def font_face(family, weight, filename):
     options = subset.Options()
     options.flavor = "woff2"
-    options.layout_features = ["kern", "liga", "calt", "tnum", "case"]
-    font = TTFont(INTER_DIR / filename)
+    options.layout_features = ["kern"]
+    font = TTFont(FONT_DIR / filename)
     subsetter = subset.Subsetter(options)
     subsetter.populate(unicodes=UNICODES)
     subsetter.subset(font)
