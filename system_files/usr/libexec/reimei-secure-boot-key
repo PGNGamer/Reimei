@@ -1,0 +1,85 @@
+#!/usr/bin/bash
+# Lets this PC trust what Reimei signs itself (its kernel and the NVIDIA driver),
+# so that Secure Boot can stay on. Needed once for each PC.
+#
+#   reimei-secure-boot-key status     one word:
+#       off        Secure Boot is off, so nothing is needed
+#       enrolled   this PC trusts Reimei's key
+#       waiting    asked for; the PC asks for a confirmation at its next start
+#       missing    Secure Boot is on and this PC does not trust the key yet
+#       none       this version of Reimei has no key of its own
+#   reimei-secure-boot-key enroll     ask for it (as administrator)
+#   reimei-secure-boot-key guide      the same with windows, for the signed-in user
+#
+# The PC itself asks for the confirmation, on a blue screen before the system
+# starts, so that no program can do this behind the user's back. That screen asks
+# for the password below. It is no secret: it only shows that the person at the PC
+# is the one who asked.
+set -u
+
+CERTIFICATE="${REIMEI_CERTIFICATE:-/usr/share/reimei/secure-boot/reimei.der}"
+EFIVARS="${REIMEI_EFIVARS:-/sys/firmware/efi/efivars}"
+MOKUTIL="${REIMEI_MOKUTIL:-mokutil}"
+PASSWORD=reimei
+
+# The last byte of a firmware setting; the four before it are its attributes
+setting() {
+    [[ -r "${EFIVARS}/$1" ]] && od -An -tu1 -j4 -N1 "${EFIVARS}/$1" 2>/dev/null | tr -d ' '
+}
+
+status() {
+    local fingerprint
+    if [[ ! -s "${CERTIFICATE}" ]]; then echo none; return; fi
+    if [[ "$(setting SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c)" != 1 ||
+        "$(setting MokSBStateRT-605dab50-e046-4300-abb6-3dd810dd8b23)" == 1 ]]; then
+        echo off
+        return
+    fi
+    # mokutil prints certificates with their SHA-1, in pairs of digits
+    fingerprint="$(openssl x509 -inform der -in "${CERTIFICATE}" -noout -fingerprint -sha1 | sed 's/.*=//' | tr 'A-F' 'a-f')"
+    if [[ -n "${fingerprint}" && "$(${MOKUTIL} --list-enrolled 2>/dev/null)" == *"${fingerprint}"* ]]; then
+        echo enrolled
+    elif [[ -n "${fingerprint}" && "$(${MOKUTIL} --list-new 2>/dev/null)" == *"${fingerprint}"* ]]; then
+        echo waiting
+    else
+        echo missing
+    fi
+}
+
+enroll() {
+    local hash
+    case "$(status)" in
+        missing) ;;
+        *) return 0 ;;
+    esac
+    hash="$(mktemp)" || return 1
+    if ${MOKUTIL} --generate-hash="${PASSWORD}" > "${hash}" && ${MOKUTIL} --import "${CERTIFICATE}" --hash-file "${hash}"; then
+        rm -f "${hash}"
+        echo "Restart the PC. On the blue screen press a key, then choose Enroll MOK, Continue, Yes, type ${PASSWORD} and choose Reboot."
+        return 0
+    fi
+    rm -f "${hash}"
+    return 1
+}
+
+guide() {
+    local title="Secure Boot"
+    kdialog --title "${title}" --icon reimei-logo --yes-label "Continue" --no-label "Not now" --yesno \
+        "<p>This PC has Secure Boot on: it only starts software it was told to trust. To get Reimei's newest versions and its graphics driver, the PC has to be told once to trust Reimei.</p><p>After a restart a blue screen appears. You have 10 seconds to press a key there. Then choose:</p><ol><li><b>Enroll MOK</b></li><li><b>Continue</b></li><li><b>Yes</b></li><li>type the password <b>${PASSWORD}</b> (nothing shows while you type) and press Enter</li><li><b>Reboot</b></li></ol><p>Write these down or take a picture of them. If the blue screen goes away before you press a key, nothing changes and you can do this again.</p>" || return 0
+    if pkexec /usr/libexec/reimei-secure-boot-key enroll; then
+        if kdialog --title "${title}" --icon reimei-logo --yes-label "Restart now" --no-label "Later" --yesno \
+            "<p>Ready. At the next start: press a key on the blue screen, then <b>Enroll MOK</b>, <b>Continue</b>, <b>Yes</b>, password <b>${PASSWORD}</b>, <b>Reboot</b>.</p>"; then
+            # Plasma's own restart, so open programs can still ask about unsaved work
+            busctl --user call org.kde.Shutdown /Shutdown org.kde.Shutdown logoutAndReboot
+        fi
+    else
+        kdialog --title "${title}" --icon reimei-logo --error "This did not work. Nothing was changed."
+    fi
+}
+
+case "${1:-status}" in
+    status) status ;;
+    enroll) enroll ;;
+    guide) guide ;;
+    *) echo "Usage: reimei-secure-boot-key [status|enroll|guide]" >&2; exit 2 ;;
+esac

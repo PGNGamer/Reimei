@@ -84,6 +84,8 @@ first_file() {
 OVMF_CODE="$(first_file /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/ovmf/OVMF_CODE.fd)"
 OVMF_VARS="$(first_file /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd /usr/share/edk2/ovmf/OVMF_VARS.fd)"
 echo "Firmware: ${OVMF_CODE}"
+# What the PC runs on; the Secure Boot part below changes both
+FIRMWARE="${OVMF_CODE}" MACHINE=(-machine q35)
 test -e /dev/kvm || { echo "This machine has no KVM; the image test cannot run here." >&2; exit 1; }
 
 [[ -f "${WORK}/key" ]] || ssh-keygen -q -t ed25519 -N '' -C reimei-image-test -f "${WORK}/key"
@@ -288,8 +290,8 @@ start_vm() {
     [[ -n "${SAME_PC:-}" && -f "${WORK}/vars.fd" ]] || cp -f "${OVMF_VARS}" "${WORK}/vars.fd"
     sudo rm -f "${SERIAL}" "${WORK}/monitor.sock" "${WORK}/qemu.pid"
     sudo qemu-system-x86_64 \
-        -enable-kvm -cpu host -smp 4 -m 6144 -machine q35 \
-        -drive if=pflash,format=raw,readonly=on,file="${OVMF_CODE}" \
+        -enable-kvm -cpu host -smp 4 -m 6144 "${MACHINE[@]}" \
+        -drive if=pflash,format=raw,readonly=on,file="${FIRMWARE}" \
         -drive if=pflash,format=raw,file="${WORK}/vars.fd" \
         -drive if=virtio,format=raw,cache=unsafe,file="${DISK}" \
         -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22" -device virtio-net-pci,netdev=net0 \
@@ -743,6 +745,104 @@ VM
     echo "::endgroup::"
 }
 
+### Secure Boot ################################################################
+# The same PC with Secure Boot switched on. Its NVIDIA driver is signed with a key
+# the PC does not know at first, so it must be refused. Then the key is added the
+# way a user does it, blue screen included, and the driver must be let in. There
+# is no NVIDIA card here: a driver that was let in says "No such device".
+
+secure_boot_pc() {
+    local certificate=/usr/share/reimei/secure-boot/reimei.der driver kernel_signer answer waited stage
+    driver="$(vm 'modinfo -F signer nvidia' 2>/dev/null || :)"
+    if [[ -z "${driver}" ]]; then
+        if [[ -n "${SECURE_BOOT_KEYS:-}" ]]; then
+            echo "  FAIL  the NVIDIA driver is not signed although there is a key"
+            failed=1
+        else
+            echo "  note  the NVIDIA driver is not signed; the Secure Boot part is skipped"
+        fi
+        return 0
+    fi
+    echo "  note  the NVIDIA driver is signed by: ${driver}"
+    # A pull request's image is signed with a key made for that run
+    if vm test -e /usr/share/reimei/secure-boot/throwaway-test.der; then
+        certificate=/usr/share/reimei/secure-boot/throwaway-test.der
+    fi
+
+    if ! command -v virt-fw-vars >/dev/null; then
+        sudo apt-get install -y -qq --no-install-recommends python3-virt-firmware >/dev/null
+    fi
+    # Firmware that enforces Secure Boot and trusts Microsoft's keys, like a bought PC
+    FIRMWARE="$(first_file /usr/share/OVMF/OVMF_CODE_4M.secboot.fd /usr/share/OVMF/OVMF_CODE_4M.ms.fd)"
+    MACHINE=(-machine "q35,smm=on" -global "driver=cfi.pflash01,property=secure,value=on")
+    cp -f "$(first_file /usr/share/OVMF/OVMF_VARS_4M.ms.fd)" "${WORK}/factory.fd"
+    # With Reimei's own kernel the PC needs that kernel's key to start at all
+    kernel_signer="$(vm cat /usr/share/reimei/kernel-signer 2>/dev/null || :)"
+    if [[ "${kernel_signer}" =~ ^[0-9a-f]{64}$ ]]; then
+        vm cat /usr/share/reimei/secure-boot/reimei.der | openssl x509 -inform der -out "${WORK}/kernel.pem"
+        virt-fw-vars --inplace "${WORK}/factory.fd" --add-mok 605dab50-e046-4300-abb6-3dd810dd8b23 "${WORK}/kernel.pem"
+    elif [[ "${kernel_signer}" != fedora ]]; then
+        echo "  note  the kernel has no signature that a PC trusts; the Secure Boot part is skipped"
+        return 0
+    fi
+
+    vm systemctl poweroff || :
+    for waited in $(seq 1 60); do
+        vm_is_running || break
+        sleep 3
+    done
+    stop_vm
+    sudo cp -f "${WORK}/factory.fd" "${WORK}/vars.fd"
+    SAME_PC=1 start_vm "$@"
+    if ! wait_for_vm 600; then
+        echo "  FAIL  the PC does not start with Secure Boot on"
+        failed=1
+        return 0
+    fi
+    expect() {   # what, command, wanted text
+        answer="$(vm "$2" 2>&1 || :)"
+        if [[ "${answer}" == *"$3"* ]]; then
+            echo "  ok    $1"
+        else
+            echo "  FAIL  $1: $(tail -n 3 <<<"${answer}" | paste -sd ' ')"
+            failed=1
+        fi
+    }
+    local key="REIMEI_CERTIFICATE=${certificate} /usr/libexec/reimei-secure-boot-key"
+    expect "Secure Boot is on" 'mokutil --sb-state' 'SecureBoot enabled'
+    expect "updates are allowed" '/usr/libexec/reimei-secure-boot-check && echo allowed' 'allowed'
+    if [[ "${kernel_signer}" == fedora || "${certificate}" == */throwaway-test.der ]]; then
+        expect "the driver is refused before its key is known" 'modprobe nvidia' 'Key was rejected'
+        expect "the PC knows that the key is missing" "${key} status" 'missing'
+        expect "the signed-in user can see that too" "runuser -u ${TEST_USER} -- env ${key} status" 'missing'
+        expect "the key is asked for" "${key} enroll && ${key} status" 'waiting'
+
+        echo "Restart, and confirm the key on the blue screen:"
+        vm systemctl reboot || :
+        waited=0
+        while vm true 2>/dev/null && ((waited < 120)); do sleep 2; waited=$((waited + 2)); done
+        # "Press any key to perform MOK management": shown for 10 seconds only
+        for _ in $(seq 1 15); do press x; done
+        screenshot "sb-1-menu"
+        for stage in "2-enroll" "3-continue" "4-yes"; do
+            press down ret
+            screenshot "sb-${stage}"
+        done
+        press r e i m e i ret
+        screenshot "sb-5-done"
+        press ret
+        if ! wait_for_vm 600; then
+            echo "  FAIL  the PC did not start again after the blue screen"
+            failed=1
+            return 0
+        fi
+        expect "the key was accepted" "${key} status" 'enrolled'
+        expect "the signed-in user can see that too" "runuser -u ${TEST_USER} -- env ${key} status" 'enrolled'
+    fi
+    expect "the driver is let in" 'modprobe nvidia' 'No such device'
+    vm 'dmesg | grep -i -E "secure ?boot|lockdown|NVRM|nvidia" | tail -n 20' 2>&1 | cut -c1-200 | sed 's/^/        /' || :
+}
+
 ### The installer ISO ##########################################################
 
 iso_pc() {
@@ -842,6 +942,10 @@ if [[ -n "${ISO}" ]]; then
     iso_pc
 elif [[ -n "${FROM}" ]]; then
     moved_pc
+    if [[ "${GRAPHICS}" == nvidia* ]] && ((failed == 0)); then
+        echo "The same PC with Secure Boot on"
+        secure_boot_pc -drive "if=none,id=games,format=raw,file=${WORK}/games.raw" -device "nvme,serial=games,drive=games"
+    fi
 else
     new_pc
 fi

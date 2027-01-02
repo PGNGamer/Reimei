@@ -134,8 +134,35 @@ jobs:
           sudo apt-get install -y -qq just
           just --version
 
+      # Pull requests never get Reimei's key. They sign with one made for this run
+      # alone, so that signing and the Secure Boot test are tried every time; such
+      # an image is never published. No secret: the driver stays unsigned.
+      - name: Get the key that signs the NVIDIA driver
+        if: matrix.graphics != 'amd-intel'
+        env:
+          KEY: ${{ github.event_name != 'pull_request' && secrets.REIMEI_SECURE_BOOT_KEY || '' }}
+        run: |
+          set -euo pipefail
+          keys="${RUNNER_TEMP}/secure-boot"
+          (umask 077; mkdir -p "${keys}")
+          if [[ "${GITHUB_EVENT_NAME}" == pull_request ]]; then
+            (umask 077; openssl req -new -x509 -newkey rsa:2048 -nodes -sha256 -days 2 \
+              -subj "/CN=Reimei throwaway test key/" -keyout "${keys}/key.pem" -out "${keys}/cert.pem" 2>/dev/null)
+          elif [[ -n "${KEY}" ]]; then
+            (umask 077; printf '%s\n' "${KEY}" > "${keys}/key.pem")
+            cp kernel/secure-boot/reimei.pem "${keys}/cert.pem"
+          else
+            echo "::warning::There is no secret REIMEI_SECURE_BOOT_KEY, so the NVIDIA driver is not signed."
+            exit 0
+          fi
+          echo "SECURE_BOOT_KEYS=${keys}" >> "${GITHUB_ENV}"
+
       - name: Build the image
         run: just build "${IMAGE}" "${RELEASE_TAG}" "${GRAPHICS}"
+
+      - name: Remove the key from the build machine
+        if: always()
+        run: rm -rf "${RUNNER_TEMP}/secure-boot"
 
       # Splits the image into layers by content, so an update downloads only what changed
       - name: Split into layers

@@ -21,6 +21,8 @@ FROM scratch AS ctx
 COPY build_files /
 COPY system_files /system_files
 COPY --from=kernel / /kernel-image
+# The certificate of Reimei's own signing key (the public half)
+COPY kernel/secure-boot /secure-boot
 
 FROM ${BASE_IMAGE}
 
@@ -31,6 +33,14 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/log \
     --mount=type=tmpfs,dst=/tmp \
     GRAPHICS="${GRAPHICS}" bash /ctx/build.sh
+
+# Sign the drivers compiled above. The signing key, when the build has one, is
+# there for this step only and is not kept in the image.
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    --mount=type=tmpfs,dst=/tmp \
+    --mount=type=secret,id=secure_boot_key \
+    --mount=type=secret,id=secure_boot_cert \
+    bash /ctx/sign-modules.sh
 
 # Check the finished image is a valid bootable image
 RUN bootc container lint
