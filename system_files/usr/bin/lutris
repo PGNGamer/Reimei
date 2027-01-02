@@ -1,0 +1,10 @@
+#!/usr/bin/bash
+# Lutris is a Flathub app. This keeps its command, and the game shortcuts that
+# use it, working.
+if ! flatpak info net.lutris.Lutris >/dev/null 2>&1; then
+    notify-send --app-name="Reimei" --icon=reimei-logo "Lutris is not installed" \
+        "It is downloaded in the background after the PC is set up. You can also install it from the app store." 2>/dev/null
+    echo "Lutris is not installed. Install it with: flatpak install flathub net.lutris.Lutris" >&2
+    exit 1
+fi
+exec flatpak run net.lutris.Lutris "$@"

@@ -1,0 +1,16 @@
+[Unit]
+Description=Tell the boot menu that this start went well
+ConditionPathExists=/run/ostree-booted
+# Only when the sign-in screen has really come up
+Requisite=display-manager.service
+After=display-manager.service
+RequiresMountsFor=/boot
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/reimei-start-ok
+PrivateMounts=yes
+
+[Install]
+WantedBy=graphical.target

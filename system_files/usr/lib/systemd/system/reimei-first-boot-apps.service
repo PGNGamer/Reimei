@@ -1,7 +1,7 @@
 [Unit]
 Description=Install Reimei default apps from Flathub
 Wants=network-online.target
-After=network-online.target bazzite-flatpak-manager.service
+After=network-online.target
 ConditionPathExists=!/var/lib/reimei/first-boot-apps.done
 StartLimitIntervalSec=0
 

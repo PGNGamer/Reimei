@@ -1,0 +1,29 @@
+#!/usr/bin/bash
+# For a user of a PC that was installed before Reimei had its own base: brings
+# two things in the user's own folder in line with the present system. Runs just
+# before the desktop starts (/etc/xdg/plasma-workspace/env/reimei-moved-home.sh)
+# and does nothing where there is nothing to do. Nothing is deleted.
+
+set -u
+
+config="${XDG_CONFIG_HOME:-${HOME}/.config}"
+data="${XDG_DATA_HOME:-${HOME}/.local/share}"
+
+# Steam started at sign-in through a helper program of the earlier base. That
+# program is gone; Steam itself does the same.
+steam="${config}/autostart/steam.desktop"
+if [[ -f "${steam}" ]] && grep -qE '^Exec=/usr/bin/[a-z]+-steam( |$)' "${steam}"; then
+    sed -i --follow-symlinks -E 's#^Exec=/usr/bin/[a-z]+-steam( |$)#Exec=/usr/bin/steam\1#' "${steam}"
+fi
+
+# Lutris is a Flathub app now and looks for its games and settings in a folder
+# of its own. Links there lead to the ones this user already has.
+link() {
+    local have="$1" wanted="$2"
+    [[ -d "${have}" && ! -e "${wanted}" && ! -L "${wanted}" ]] || return 0
+    mkdir -p "$(dirname -- "${wanted}")"
+    ln -s "${have}" "${wanted}"
+}
+link "${data}/lutris" "${HOME}/.var/app/net.lutris.Lutris/data/lutris"
+link "${config}/lutris" "${HOME}/.var/app/net.lutris.Lutris/config/lutris"
+exit 0

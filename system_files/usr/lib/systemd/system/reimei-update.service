@@ -1,0 +1,18 @@
+[Unit]
+Description=Download Reimei system and app updates
+Wants=network-online.target
+After=network-online.target
+# Only on an installed PC, not in the installer or a container
+ConditionPathExists=/run/ostree-booted
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/reimei-update
+# An update can bring files with security labels this system does not know yet.
+# bootc may only write those when it is started from this context.
+SELinuxContext=system_u:unconfined_r:unconfined_t:s0
+# Stay out of the way of a running game
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+TimeoutStartSec=3h

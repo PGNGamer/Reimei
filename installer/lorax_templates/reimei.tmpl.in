@@ -19,6 +19,8 @@ replace "^PRETTY_NAME=.*" "PRETTY_NAME=\"Reimei\"" usr/lib/os-release
 ## installed PC where its updates come from was written with that name. Point it
 ## at the real image.
 replace "/Reimei:" "/@REIMEI_IMAGE@:" usr/share/anaconda/post-scripts/install_configure_upgrades.ks
+## Stop the build if that did not happen: PCs would never get an update
+runcmd grep -q "/@REIMEI_IMAGE@:" ${root}/usr/share/anaconda/post-scripts/install_configure_upgrades.ks
 
 ## Accounts: Fedora's KDE installer does not ask for a user, because the first-start
 ## setup on the installed PC (plasma-setup) does. Reimei ships that first-start setup,

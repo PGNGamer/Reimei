@@ -1,0 +1,46 @@
+#!/usr/bin/bash
+# Makes the PC's other internal drives available from the start, so that a game
+# library on a second drive is there before Steam is opened, always at the same
+# place: /run/media/system/<name of the drive>.
+#
+# Only drives that hold a Linux file system (ext4 or btrfs) and have a name.
+# Left alone: anything in /etc/fstab or already in use, USB sticks and other
+# drives that come and go (the desktop mounts those when they are opened), and
+# Windows drives.
+#
+# To keep a drive out of this, give it a line in /etc/fstab with "noauto".
+
+set -u
+
+log() { echo "reimei-mount-drives: $*"; }
+
+in_fstab="$(findmnt --fstab --evaluate --noheadings --output SOURCE 2>/dev/null)"
+
+udevadm settle --timeout=30 || :
+
+while IFS=$'\t' read -r device type label; do
+    [[ -n "${device}" ]] || continue
+    if grep -qxF -- "${device}" <<<"${in_fstab}"; then
+        log "${device} (${label}) is in /etc/fstab; leaving it alone"
+        continue
+    fi
+    case "${type}" in
+        ext4) options="noatime,errors=remount-ro" ;;
+        btrfs) options="noatime,compress=zstd:1" ;;
+        *) continue ;;
+    esac
+    # "users,exec": the signed-in user may unmount it, and games on it can run.
+    # Without a folder given, systemd-mount uses /run/media/system/<name>.
+    if systemd-mount --no-ask-password --collect --options="${options},nofail,users,exec,x-gvfs-show" "${device}"; then
+        log "${device} (${label}) is ready"
+    else
+        log "${device} (${label}) could not be mounted"
+    fi
+done < <(lsblk --json --paths --list --output NAME,TYPE,HOTPLUG,RM,FSTYPE,LABEL,MOUNTPOINTS |
+    jq -r '.blockdevices[]
+        | select(.type == "part" and (.hotplug | not) and (.rm | not))
+        | select(.fstype == "ext4" or .fstype == "btrfs")
+        | select((.label // "") | IN("", "boot", "root") | not)
+        | select([.mountpoints[]? | select(. != null)] | length == 0)
+        | [.name, .fstype, .label] | @tsv')
+exit 0

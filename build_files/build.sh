@@ -1,39 +1,47 @@
 #!/bin/bash
-# Turns a Bazzite desktop image into Reimei.
+# Builds Reimei.
+#
+# The image starts as Fedora's KDE desktop (see the Containerfile). base.sh
+# adds the gaming system under Reimei (Steam, codecs, umu-launcher, Flathub),
+# this file adds everything that is Reimei's own, and graphics.sh adds the
+# graphics driver of the image being built.
 # Runs once, inside the image build. Nothing here runs on the installed PC.
 
 set -ouex pipefail
 
 OS_NAME="Reimei"
 OS_HOSTNAME="reimei"
+# The company that makes Reimei
+OS_VENDOR="Kuraboshi"
+# Which graphics driver this image carries: amd-intel, nvidia or nvidia-legacy
+GRAPHICS="${GRAPHICS:-amd-intel}"
+
+### 0. The system under Reimei ################################################
+
+bash /ctx/base.sh
 
 ### 1. Reimei system files ####################################################
 
+# Nothing Reimei ships may name a system it is not built on. The one exception
+# is reimei-migrate, which has to name what it clears away on older installs.
+if grep -rIli -E 'bazzite|ublue|universal ?blue' /ctx/system_files /ctx/base.sh /ctx/graphics.sh | grep -v '/usr/libexec/reimei-migrate$'; then
+    echo "The files listed above still mention Bazzite or Universal Blue" >&2
+    exit 1
+fi
+
 cp -avf /ctx/system_files/. /
 
-# Set permissions here so they survive an upload from Windows or the GitHub website
-chmod 0755 \
-    /usr/libexec/reimei-first-boot-apps \
-    /usr/libexec/reimei-windows-shortcuts \
-    /usr/libexec/reimei-rename \
-    /usr/bin/reimei-run-exe \
-    /usr/bin/reimei-setup \
-    /usr/bin/reimei-files \
-    /usr/bin/reimei-task-manager
-chmod 0644 \
-    /usr/lib/systemd/system/reimei-first-boot-apps.service \
-    /usr/share/applications/reimei-*.desktop \
-    /usr/share/reimei/flatpaks.list \
-    /usr/share/reimei/desktop-layout.js \
-    /usr/share/reimei/setup/index.html \
-    /etc/xdg/autostart/reimei-setup.desktop \
-    /etc/xdg/plasma-workspace/env/reimei-rename.sh \
-    /etc/xdg/kscreenlockerrc \
-    /usr/share/fonts/reimei-sans/*.ttf \
-    /usr/share/fontconfig/conf.avail/51-reimei-sans.conf
+# Set permissions here so they survive an upload from Windows or the GitHub
+# website: programs can be run, everything else is an ordinary file.
+while IFS= read -r file; do
+    case "${file}" in
+        usr/bin/* | usr/libexec/* | usr/sbin/*) chmod 0755 "/${file}" ;;
+        *) chmod 0644 "/${file}" ;;
+    esac
+done < <(cd /ctx/system_files && find . -type f -printf '%P\n')
 
 ### 2. GE-Proton, built in ####################################################
-# Bazzite ships Steam with Valve's Proton. GE-Proton adds fixes and video codecs
+# Steam comes with Valve's Proton. GE-Proton adds fixes and video codecs
 # for Windows games that the stock Proton does not run yet. Putting it in the
 # image means it is there on first boot and updates with every OS update.
 
@@ -110,7 +118,7 @@ for mime in \
 done
 
 # Stop the build if a double-click would not work: the tool that runs Windows
-# programs (part of Bazzite) must be there, and the desktop must answer
+# programs (umu-launcher, installed by base.sh) must be there, and the desktop must answer
 # "Run Windows Program" for each kind of .exe and for .msi. x-dosexec is an
 # old MS-DOS .exe; it has no line above and is found through its parent type.
 command -v umu-run
@@ -127,9 +135,9 @@ for mime in \
 done
 
 ### 4. Name ###################################################################
-# Only the names people see are changed. ID stays "bazzite" and
-# /usr/share/ublue-os/image-info.json is left alone, because Bazzite's own
-# hardware setup, Steam and update scripts read them.
+# The system says it is Reimei, made by the company in OS_VENDOR, and that it
+# is related to Fedora (ID_LIKE), which is what programs look at when they
+# need to know how the system is put together.
 
 set_os_release() {
     local key="$1" value="$2" file=/usr/lib/os-release
@@ -142,8 +150,21 @@ set_os_release() {
 
 set_os_release NAME "${OS_NAME}"
 set_os_release PRETTY_NAME "${OS_NAME}"
+set_os_release ID "${OS_HOSTNAME}"
+set_os_release ID_LIKE "fedora"
 set_os_release DEFAULT_HOSTNAME "${OS_HOSTNAME}"
-sed -i -E "s|^BOOTLOADER_NAME=\"?Bazzite|BOOTLOADER_NAME=\"${OS_NAME}|" /usr/lib/os-release
+set_os_release VENDOR_NAME "${OS_VENDOR}"
+# Fedora's edition name, its bug tracker and its end-of-support date are not Reimei's
+sed -i -E '/^(VARIANT|REDHAT_BUGZILLA_PRODUCT|REDHAT_BUGZILLA_PRODUCT_VERSION|REDHAT_SUPPORT_PRODUCT|REDHAT_SUPPORT_PRODUCT_VERSION|SUPPORT_END)=/d' /usr/lib/os-release
+
+# Toolbox (containers for command-line tools) picks its default container from
+# the system's name; tell it to use Fedora's.
+mkdir -p /etc/containers
+cat > /etc/containers/toolbox.conf <<TOOLBOX
+[general]
+distro = "fedora"
+release = "$(rpm -E %fedora)"
+TOOLBOX
 
 ### 5. Reimei desktop #########################################################
 # The pictures and colours are in system_files/usr/share (made from
@@ -151,6 +172,23 @@ sed -i -E "s|^BOOTLOADER_NAME=\"?Bazzite|BOOTLOADER_NAME=\"${OS_NAME}|" /usr/lib
 
 WALLPAPER="file:///usr/share/wallpapers/Reimei/contents/images/3840x2160.jpg"
 ACCENT="2,159,219" # the blue in the middle of the Reimei logo
+
+# The Reimei theme (usr/share/plasma/look-and-feel/org.reimei.desktop) sets the
+# colours, icons, panel style and loading screen together. At every sign-in
+# Plasma writes the defaults of the theme named here into the user's settings,
+# and those win over the system defaults set below, so it has to be Reimei's:
+# with one of KDE's themes here, a new user would get KDE's colours.
+REIMEI_LOOK=org.reimei.desktop
+test -f "/usr/share/plasma/look-and-feel/${REIMEI_LOOK}/contents/defaults"
+for config_dir in /etc/xdg /usr/share/kde-settings/kde-profile/default/xdg; do
+    [[ -d "${config_dir}" ]] || continue
+    kwriteconfig6 --file "${config_dir}/kdeglobals" --group KDE --key LookAndFeelPackage "${REIMEI_LOOK}"
+    kwriteconfig6 --file "${config_dir}/ksplashrc" --group KSplash --key Engine KSplashQML
+    kwriteconfig6 --file "${config_dir}/ksplashrc" --group KSplash --key Theme "${REIMEI_LOOK}"
+done
+# Panels and menus stay dark whatever colours a user picks
+kwriteconfig6 --file /etc/xdg/plasmarc --group Theme --key name breeze-dark
+test -d /usr/share/plasma/desktoptheme/breeze-dark
 
 # Colours: the Reimei scheme (deep blue-black with the logo's blue) as the
 # default for every new user. Written to each system defaults folder KDE reads.
@@ -229,6 +267,8 @@ fi
 # "About this System" page
 kwriteconfig6 --file /etc/xdg/kcm-about-distrorc --group General --key LogoPath /usr/share/pixmaps/reimei-logo.png
 kwriteconfig6 --file /etc/xdg/kcm-about-distrorc --group General --key Name "${OS_NAME}"
+# The line under the name says who makes it
+kwriteconfig6 --file /etc/xdg/kcm-about-distrorc --group General --key Variant "by ${OS_VENDOR}"
 
 gtk-update-icon-cache -f /usr/share/icons/hicolor || :
 
@@ -266,25 +306,18 @@ set_theme_key BackgroundEndColor 0x000000
 
 plymouth-set-default-theme reimei
 
-# Rebuild the initramfs with the same options Bazzite uses for its own
-for modules_dir in /usr/lib/modules/*/; do
-    kernel="$(basename "${modules_dir}")"
-    [[ -f "${modules_dir}initramfs.img" ]] || continue
-    DRACUT_NO_XATTR=1 /usr/bin/dracut \
-        --no-hostonly \
-        --kver "${kernel}" \
-        --reproducible \
-        --tmpdir /tmp \
-        --add fido2 \
-        -f "${modules_dir}initramfs.img"
-    chmod 0600 "${modules_dir}initramfs.img"
-done
+# Show it: "rhgb" asks for the boot screen and "quiet" keeps the start-up text
+# away. As part of the image, every PC gets these two and keeps them.
+install -d /usr/lib/bootc/kargs.d
+cat > /usr/lib/bootc/kargs.d/00-reimei.toml <<'KARGS'
+kargs = ["rhgb", "quiet"]
+KARGS
 
 ### 7. First-start setup (creates the account) ################################
 # Like Windows' first start: the first time an installed PC boots, before any
 # login, a setup wizard asks for language, keyboard, time zone and network, and
-# creates the first user account. This is KDE's own Plasma Setup. Fedora's KDE
-# edition uses it; Bazzite removes it because its installer creates the user.
+# creates the first user account. This is KDE's own Plasma Setup, which
+# Fedora's KDE edition uses too.
 # It runs once, and not at all if an account already exists.
 
 dnf5 install -y plasma-setup
@@ -296,13 +329,9 @@ systemctl enable plasma-setup.service
 
 dnf5 install -y webkitgtk6.0 python3-gobject
 
-# Bazzite opens its own welcome app (Bazzite Portal) at first sign-in. Reimei
-# Setup takes that place; the Portal stays in the app menu.
-rm -f /etc/skel/.config/autostart/bazzite-portal.desktop
-
 ### 9. First-boot apps ########################################################
 
-systemctl enable reimei-first-boot-apps.service
+systemctl enable reimei-first-boot-apps.service reimei-added-apps.service
 
 ### 10. One installer for every graphics card ##################################
 # The installer carries the AMD/Intel image. After the first start,
@@ -315,9 +344,9 @@ systemctl enable reimei-graphics-match.timer
 ### 11. Firefox ###############################################################
 # Firefox is part of the system itself, so it is there from the first start,
 # before anything has been downloaded. It is Mozilla's own build, unpacked into
-# /usr/lib/firefox: Fedora's package cannot be installed next to the video
-# codecs Bazzite ships. Each daily image build takes the current release, and
-# Firefox's own updater is off because the system is read-only.
+# /usr/lib/firefox (base.sh removes Fedora's package of it, so there is one
+# Firefox). Each daily image build takes the current release, and Firefox's
+# own updater is off because the system is read-only.
 
 FIREFOX_URL="$(curl --fail --silent --show-error --retry 3 --head 'https://download.mozilla.org/?product=firefox-latest-ssl&os=linux64&lang=en-US' \
     | tr -d '\r' | awk 'tolower($1) == "location:" { print $2 }' | tail -n 1)"
@@ -382,7 +411,7 @@ for kind in x-scheme-handler/http x-scheme-handler/https text/html application/x
 done
 
 ### 12. Its own OS ############################################################
-# Reimei is built on Bazzite and KDE Plasma, but should not look like either.
+# Reimei is built on Fedora and KDE Plasma, but should not look like either.
 # This part takes their names and welcome screens out of what a user sees.
 # What still mentions them is printed at the end, for the next round.
 
@@ -401,17 +430,12 @@ for entry in /usr/share/applications/*.desktop; do
 done
 echo "::endgroup::"
 
-# App-menu entries that are Bazzite's own (its welcome app, documentation and
-# forum links) or extras Bazzite adds that a Reimei PC does not need in its menu
-# (Android container, terminal monitors, developer tools). They are hidden, not
+# App-menu entries a Reimei PC does not need in its menu. They are hidden, not
 # uninstalled: other parts of the system may call them, and the programs can
-# still be started by name. Steam, the app store (Bazaar), the system updater
-# and the everyday KDE apps stay. KDE's System Monitor is hidden because the
-# Reimei Task Manager takes its place.
+# still be started by name. Steam, the app store (Discover) and the everyday
+# KDE apps stay. KDE's System Monitor is hidden because the Reimei Task Manager
+# takes its place, and KDE's help app because Reimei Setup does.
 HIDE_APPS=(
-    bazzite-documentation discourse io.github.ublue_os.yafti_gtk
-    Waydroid waydroid-container-restart waydroid.app.install waydroid.market
-    bbrew btop nvtop btrfs-assistant cardwire-gui webapp-manager
     org.kde.plasma-systemmonitor org.kde.khelpcenter
 )
 for app in "${HIDE_APPS[@]}"; do
@@ -419,10 +443,10 @@ for app in "${HIDE_APPS[@]}"; do
     [[ -f "${entry}" ]] || { echo "No menu entry ${app} in this image"; continue; }
     sed -i -e '/^NoDisplay=/d' -e '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' "${entry}"
 done
-# Anything else whose visible name says Bazzite
+# Anything else whose visible name says Fedora
 for entry in /usr/share/applications/*.desktop; do
     name="$(grep -m 1 '^Name=' "${entry}" | cut -d= -f2- || :)"
-    if [[ "${name,,}" == *bazzite* ]]; then
+    if [[ "${name,,}" == *fedora* ]]; then
         echo "Hiding the menu entry $(basename "${entry}") (${name})"
         sed -i -e '/^NoDisplay=/d' -e '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' "${entry}"
     fi
@@ -449,10 +473,6 @@ if grep -rls '^X-KDE-Shortcuts=.*Meta+Esc' /usr/share/applications /usr/share/kg
     exit 1
 fi
 
-# No welcome windows other than Reimei Setup
-rm -f /etc/xdg/autostart/org.kde.plasma-welcome.desktop
-find /etc/skel/.config/autostart /etc/xdg/autostart -maxdepth 1 -iname '*bazzite*' -print -delete 2>/dev/null || :
-
 # No "Plasma" start-up screen between sign-in and the desktop
 kwriteconfig6 --file /etc/xdg/ksplashrc --group KSplash --key Engine none
 kwriteconfig6 --file /etc/xdg/ksplashrc --group KSplash --key Theme None
@@ -469,22 +489,17 @@ find /usr/share/wallpapers -mindepth 1 -maxdepth 1 ! -name 'Reimei*' -exec rm -r
 ln -s Reimei /usr/share/wallpapers/Next
 ln -s Reimei /usr/share/wallpapers/Default
 
-# The terminal opens without Bazzite's greeting
-rm -f /etc/profile.d/user-motd.sh /etc/profile.d/bazzite-neofetch.sh
-
-# System information: no "(Kinoite)" after the version, no Bazzite lines on the About page
+# System information: no "(Kinoite)" after the version
 sed -i -E 's/^(VERSION="[^"(]*[^ "(]) *\([^)]*\)"/\1"/' /usr/lib/os-release
-sed -i '/[Bb]azzite/d' /etc/xdg/kcm-about-distrorc
 kwriteconfig6 --file /etc/xdg/kcm-about-distrorc --group General --key Website "https://github.com/PGNGamer/Reimei"
 
 echo "::group::Still to look at"
 echo "--- autostart"; ls /etc/xdg/autostart /etc/skel/.config/autostart 2>/dev/null || :
 echo "--- wallpapers"; ls /usr/share/wallpapers 2>/dev/null || :
-echo "--- ublue-os files"; ls /usr/share/ublue-os 2>/dev/null || :
 echo "--- profile.d"; ls /etc/profile.d 2>/dev/null || :
 echo "--- os-release"; cat /usr/lib/os-release
-echo "--- files that still mention Bazzite"
-grep -rIli bazzite /usr/share/applications /etc/xdg /etc/skel /etc/profile.d /usr/share/plasma /usr/share/ublue-os 2>/dev/null | head -n 80 || :
+echo "--- files a user can come across that still say Fedora"
+grep -rIli fedora /usr/share/applications /etc/xdg /etc/skel /usr/share/plasma/look-and-feel 2>/dev/null | head -n 80 || :
 echo "::endgroup::"
 
 ### 13. Reimei's own first start ##############################################
@@ -519,3 +534,96 @@ kwriteconfig6 --file /etc/xdg/mimeapps.list --group "Default Applications" --key
 python3 -c 'import ast; ast.parse(open("/usr/bin/reimei-files").read())'
 reimei-files --help >/dev/null
 gtk-update-icon-cache -f /usr/share/icons/hicolor || :
+
+### 15. Updates ###############################################################
+# A Reimei PC keeps itself up to date: reimei-update downloads the newest
+# system image and app updates in the background, a few times a day, and the
+# new system takes over at the next restart. Nothing restarts by itself.
+
+systemctl enable reimei-update.timer
+# The system's own update timers stay off, so there is one updater
+systemctl disable bootc-fetch-apply-updates.timer rpm-ostreed-automatic.timer 2>/dev/null || :
+
+# PCs installed before Reimei had its own base follow their update address "as the
+# signature policy says", and bootc refuses to update those while the policy's
+# general rule is to accept anything. So the general rule is to refuse, and each
+# place images can come from is named. Reimei's images are not signed yet: this
+# keeps updates coming, as in earlier versions, and does not check signatures.
+policy=/etc/containers/policy.json
+[[ -e "${policy}" ]] || policy=/usr/share/containers/policy.json
+jq '.default = [{"type": "reject"}]
+    | reduce ("docker", "docker-daemon", "docker-archive", "containers-storage", "oci", "oci-archive", "dir", "tarball", "atomic") as $from
+        (.; .transports[$from][""] = [{"type": "insecureAcceptAnything"}])' "${policy}" > /tmp/policy.json
+install -D -m 0644 /tmp/policy.json /etc/containers/policy.json
+rm -f /tmp/policy.json
+[[ "$(jq -r '.default[0].type + " " + .transports.docker[""][0].type' /etc/containers/policy.json)" == "reject insecureAcceptAnything" ]]
+
+### 16. PCs installed before Reimei had its own base ##########################
+# Those PCs get this image as an ordinary update. reimei-migrate runs once on
+# them and clears away what the earlier base left in /etc.
+
+systemctl enable reimei-migrate.service
+
+# Their boot menu goes back to the old system by itself unless the new one
+# reports a good start
+command -v grub2-editenv
+systemctl enable reimei-start-ok.service
+
+# A second internal drive with games on it is there from the start, in the same
+# place as in earlier versions
+systemctl enable reimei-mount-drives.service
+
+### 17. Graphics driver, then the start-up image ##############################
+
+bash /ctx/graphics.sh "${GRAPHICS}"
+mkdir -p /usr/share/reimei
+echo "${GRAPHICS}" > /usr/share/reimei/graphics
+
+# ntsync lets Windows games use the kernel's own version of Windows' locks.
+# Reimei's kernel has it built in; in Fedora's it is a part loaded at start
+# (usr/lib/modules-load.d/reimei-ntsync.conf).
+# The start-up image (initramfs) of every kernel is built last: it holds the
+# boot logo from section 6 and must match the final set of drivers.
+found_kernel=0
+for modules_dir in /usr/lib/modules/*/; do
+    kernel="$(basename "${modules_dir}")"
+    [[ -f "${modules_dir}vmlinuz" ]] || continue
+    found_kernel=1
+    depmod -a "${kernel}"
+    DRACUT_NO_XATTR=1 /usr/bin/dracut \
+        --no-hostonly \
+        --kver "${kernel}" \
+        --reproducible \
+        --tmpdir /tmp \
+        -f "${modules_dir}initramfs.img"
+    chmod 0600 "${modules_dir}initramfs.img"
+    # The boot logo should be in it
+    listing="$(lsinitrd "${modules_dir}initramfs.img" 2>/dev/null || :)"
+    if [[ "${listing}" != *"themes/reimei/watermark.png"* ]]; then
+        echo "::warning title=Boot logo::The start-up image for ${kernel} does not list Reimei's boot logo."
+    fi
+done
+((found_kernel))
+
+### 18. Last look #############################################################
+# No package from another system than Fedora and the sources named in base.sh,
+# and a list of any file that names one, for the build log.
+
+if rpm -qa | grep -i -E 'bazzite|ublue'; then
+    echo "The packages listed above do not belong in Reimei" >&2
+    exit 1
+fi
+test ! -e /usr/share/ublue-os
+test ! -e /etc/bazzite
+echo "::group::Files in the image that mention Bazzite or Universal Blue (other projects' own files; for reference)"
+grep -rIl -i -E 'bazzite|ublue-os|universal blue' /etc /usr/bin /usr/libexec /usr/lib/systemd /usr/lib/udev /usr/share/applications /usr/share/plasma /usr/share/metainfo 2>/dev/null | head -n 60 || :
+echo "::endgroup::"
+echo "::group::Packages in the image"
+rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH} (%{VENDOR})\n' | sort
+echo "::endgroup::"
+
+# What the package manager left behind while building. These folders are filled
+# by the running PC, so the image keeps them empty. The download setting from
+# base.sh was for the build only.
+rm -f /etc/dnf/libdnf5.conf.d/80-reimei-build.conf
+rm -rf /var/lib/dnf/repos /run/dnf /run/setrans

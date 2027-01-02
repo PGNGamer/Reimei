@@ -1,0 +1,16 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Kuraboshi"
+            }
+        ],
+        "Category": "",
+        "Description": "Reimei's own look: deep blue-black with the blue of the logo",
+        "Id": "org.reimei.desktop",
+        "License": "Apache-2.0",
+        "Name": "Reimei",
+        "Website": "https://github.com/PGNGamer/Reimei"
+    }
+}

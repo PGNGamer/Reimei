@@ -144,6 +144,14 @@ def update_staged(run=run):
         return False
 
 
+def system_command(command, phase):
+    """The command as a service of its own. An update can bring files with security
+    labels this system does not know yet, and bootc may only write those when it is
+    started from this context (the same as in reimei-update.service)."""
+    return ["systemd-run", "--quiet", "--collect", "--pipe", "--wait", "--unit=reimei-first-" + phase,
+            "--property=SELinuxContext=system_u:unconfined_r:unconfined_t:s0", *command]
+
+
 class Updater:
     """Right after the account is made, while the PC is online: fetch the image
     with the right graphics driver if this PC needs another one, otherwise any
@@ -151,11 +159,12 @@ class Updater:
 
     def __init__(self, emit, run=run, popen=subprocess.Popen):
         self.emit, self.run, self.popen = emit, run, popen
-        self.process, self.stopped, self.started = None, False, False
+        self.process, self.stopped, self.started, self.phase = None, False, False, ""
 
     def _stream(self, command, phase):
         try:
-            self.process = self.popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+            self.phase = phase
+            self.process = self.popen(system_command(command, phase), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
         except OSError:
             return 1
         for line in self.process.stdout:
@@ -177,6 +186,7 @@ class Updater:
     def stop(self):
         self.stopped = True
         if self.process and self.process.poll() is None:
+            self.run(["systemctl", "--no-block", "stop", "reimei-first-" + self.phase + ".service"])
             self.process.terminate()
 
 
