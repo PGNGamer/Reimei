@@ -73,6 +73,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      # Checked again before publishing; here so that a wrong tag fails now and
+      # not after an hour of building
+      - name: Check the tag to publish under
+        if: github.event_name != 'pull_request'
+        env:
+          WANTED_TAG: ${{ inputs.tag || 'latest' }}
+          MAIN: refs/heads/${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "${WANTED_TAG}" == latest && "${GITHUB_REF}" != "${MAIN}" ]]; then
+            echo "::error::'latest' is what installed PCs follow and is only published from the main branch. Give another tag."
+            exit 1
+          fi
+          if [[ ! "${WANTED_TAG}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,17}$ ]]; then
+            echo "::error::A tag has at most 18 letters, digits, dots, dashes and underscores (the installer ISO's name has no room for more)."
+            exit 1
+          fi
+
       # GitHub switches off scheduled workflows in a repository nobody has touched for
       # 60 days. Re-enabling this workflow on every run resets that clock, so the daily
       # build (and with it the security updates) keeps going without anyone stepping in.
@@ -193,7 +210,7 @@ jobs:
             echo "::error::'latest' is what installed PCs follow and is only published from the main branch. Give another tag."
             exit 1
           fi
-          [[ "${tag}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$ ]]
+          [[ "${tag}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,17}$ ]]
           date="$(date -u +%Y%m%d)"
           if [[ "${tag}" == "latest" ]]; then
             echo "tags=latest ${date} ${date}-${GITHUB_SHA::7}" >> "${GITHUB_OUTPUT}"
@@ -206,6 +223,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAGS: ${{ steps.names.outputs.tags }}
+          # Where skopeo keeps the sign-in for this step
+          REGISTRY_AUTH_FILE: ${{ runner.temp }}/registry-auth.json
         run: |
           set -euo pipefail
           registry="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}"
@@ -234,11 +253,13 @@ jobs:
         env:
           COSIGN_EXPERIMENTAL: false
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          # The key is made with an empty password (see README)
+          COSIGN_PASSWORD: ""
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           echo "${GITHUB_TOKEN}" | cosign login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
           # The older signature format: the one the tools on an installed PC read
           while read -r image; do
-            cosign sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY "${image}"
+            cosign sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY "${image}" </dev/null
           done < digests.txt

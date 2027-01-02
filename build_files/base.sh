@@ -191,13 +191,6 @@ drop_packages firefox firefox-langpacks fedora-bookmarks
 # updates of its own as well, including a move to the next Fedora.
 drop_packages plasma-discover-rpm-ostree
 
-# Fedora's look for the desktop (its wallpaper and logo) is not offered; the
-# standard dark look is the base under Reimei's colours.
+# Fedora's look for the desktop (its wallpaper and logo) is not offered.
+# Reimei's own takes its place in build.sh, section 5.
 rm -rf /usr/share/plasma/look-and-feel/org.fedoraproject.*
-for config_dir in /etc/xdg /usr/share/kde-settings/kde-profile/default/xdg; do
-    [[ -d "${config_dir}" ]] || continue
-    kwriteconfig6 --file "${config_dir}/kdeglobals" --group KDE --key LookAndFeelPackage org.kde.breezedark.desktop
-done
-test -d /usr/share/plasma/look-and-feel/org.kde.breezedark.desktop
-# Panels and menus stay dark whatever colours a user picks, as before
-kwriteconfig6 --file /etc/xdg/plasmarc --group Theme --key name breeze-dark

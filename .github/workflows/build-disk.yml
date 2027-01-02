@@ -56,7 +56,8 @@ jobs:
       - name: Prepare environment
         run: |
           set -euo pipefail
-          [[ "${IMAGE_TAG}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$ ]]
+          # At most 18 characters: the tag becomes part of the disc's name, which has a limit of 32
+          [[ "${IMAGE_TAG}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,17}$ ]]
           # The registry address must be lower case
           echo "IMAGE_REPO=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "${GITHUB_ENV}"
           # Fill the image name into the branding template (see the comments in that file)

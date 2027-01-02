@@ -173,6 +173,23 @@ TOOLBOX
 WALLPAPER="file:///usr/share/wallpapers/Reimei/contents/images/3840x2160.jpg"
 ACCENT="2,159,219" # the blue in the middle of the Reimei logo
 
+# The Reimei theme (usr/share/plasma/look-and-feel/org.reimei.desktop) sets the
+# colours, icons, panel style and loading screen together. At every sign-in
+# Plasma writes the defaults of the theme named here into the user's settings,
+# and those win over the system defaults set below, so it has to be Reimei's:
+# with one of KDE's themes here, a new user would get KDE's colours.
+REIMEI_LOOK=org.reimei.desktop
+test -f "/usr/share/plasma/look-and-feel/${REIMEI_LOOK}/contents/defaults"
+for config_dir in /etc/xdg /usr/share/kde-settings/kde-profile/default/xdg; do
+    [[ -d "${config_dir}" ]] || continue
+    kwriteconfig6 --file "${config_dir}/kdeglobals" --group KDE --key LookAndFeelPackage "${REIMEI_LOOK}"
+    kwriteconfig6 --file "${config_dir}/ksplashrc" --group KSplash --key Engine KSplashQML
+    kwriteconfig6 --file "${config_dir}/ksplashrc" --group KSplash --key Theme "${REIMEI_LOOK}"
+done
+# Panels and menus stay dark whatever colours a user picks
+kwriteconfig6 --file /etc/xdg/plasmarc --group Theme --key name breeze-dark
+test -d /usr/share/plasma/desktoptheme/breeze-dark
+
 # Colours: the Reimei scheme (deep blue-black with the logo's blue) as the
 # default for every new user. Written to each system defaults folder KDE reads.
 for config_dir in /etc/xdg /usr/share/kde-settings/kde-profile/default/xdg; do

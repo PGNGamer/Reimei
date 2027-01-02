@@ -115,7 +115,11 @@ desktop_checks() {
     check "window manager is running" pgrep -u "${user}" -f kwin_wayland
     line="$(loginctl show-session "$(loginctl list-sessions --no-legend | awk -v u="${user}" '$3 == u { print $1; exit }')" -p Type --value 2>/dev/null)"
     note "session type: ${line:-unknown}"
-    is "colours" "$("${run[@]}" kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null)" "Reimei"
+    # Read them the way the desktop does: the theme's defaults, which Plasma
+    # writes into the user's folder at sign-in, come before the system's
+    is "theme" "$(cat "$(getent passwd "${user}" | cut -d: -f6)/.config/kdedefaults/package" 2>/dev/null)" "org.reimei.desktop"
+    is "colours" "$("${run[@]}" env "XDG_CONFIG_DIRS=$(getent passwd "${user}" | cut -d: -f6)/.config/kdedefaults:/etc/xdg" \
+        kreadconfig6 --file kdeglobals --group General --key ColorScheme 2>/dev/null)" "Reimei"
     line="$("${run[@]}" gio mime inode/directory 2>/dev/null | head -n 1)"
     if [[ "${line}" == *reimei-files.desktop* ]]; then ok "folders open in Reimei Files"; else bad "folders open in: ${line}"; fi
     for kind in application/x-msdownload application/vnd.microsoft.portable-executable application/x-msi; do
