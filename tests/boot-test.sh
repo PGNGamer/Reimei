@@ -12,6 +12,9 @@
 #      the BORE scheduler is in it and instant task switching is on
 # An image that still has Fedora's kernel passes on point 1 alone.
 # Set REQUIRE_REIMEI_KERNEL=1 to fail when the kernel is not Reimei's.
+# Set SECURE_BOOT_CERT to a certificate (PEM) to also start the PC twice with
+# Secure Boot on: with that certificate enrolled it has to start, and without it
+# the kernel has to be refused.
 # Needs a Linux machine with KVM, podman and sudo. Used by the build workflows.
 
 set -euo pipefail
@@ -84,17 +87,17 @@ SCHEDULER='BORE CPU Scheduler modification [0-9.]+'
 BROKEN='emergency mode|Kernel panic|dracut-emergency|Failed to start (Switch Root|Initrd)'
 
 boot_once() {
-    cp -f "${OVMF_VARS}" "${WORK}/vars.fd"
+    cp -f "${VARS}" "${WORK}/vars.fd"
     sudo rm -f "${LOG}"
     sudo qemu-system-x86_64 \
-        -enable-kvm -cpu host -smp 2 -m 4096 -machine q35 \
-        -drive if=pflash,format=raw,readonly=on,file="${OVMF_CODE}" \
+        -enable-kvm -cpu host -smp 2 -m 4096 "${MACHINE[@]}" \
+        -drive if=pflash,format=raw,readonly=on,file="${CODE}" \
         -drive if=pflash,format=raw,file="${WORK}/vars.fd" \
         -drive if=virtio,format=raw,file="${DISK}" \
         -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
         -display none -monitor none -serial "file:${LOG}" &
-    local qemu=$! waited=0
-    while (( waited < BOOT_SECONDS )) && sudo kill -0 "${qemu}" 2>/dev/null; do
+    local qemu=$! waited=0 limit="${1:-${BOOT_SECONDS}}"
+    while (( waited < limit )) && sudo kill -0 "${qemu}" 2>/dev/null; do
         sleep 5
         waited=$((waited + 5))
         if seen "${BROKEN}"; then break; fi
@@ -105,6 +108,9 @@ boot_once() {
     wait "${qemu}" 2>/dev/null || :
     sudo chmod a+r "${LOG}" 2>/dev/null || :
 }
+
+# The PC's firmware: without Secure Boot for the first part
+CODE="${OVMF_CODE}" VARS="${OVMF_VARS}" MACHINE=(-machine q35)
 
 check() {
     local label="$1" pattern="$2"
@@ -157,5 +163,52 @@ if (( failed )); then
     echo "::endgroup::"
     echo "::error title=Boot test::The image did not pass the boot test. The full serial log is in ${LOG}."
     exit 1
+fi
+
+### Secure Boot #################################################################
+
+if [[ -n "${SECURE_BOOT_CERT:-}" ]]; then
+    if ! command -v virt-fw-vars >/dev/null; then
+        sudo apt-get install -y -qq --no-install-recommends python3-virt-firmware >/dev/null
+    fi
+    # Firmware that enforces Secure Boot and trusts Microsoft's keys, like a shop-bought PC
+    CODE="$(first_file /usr/share/OVMF/OVMF_CODE_4M.secboot.fd /usr/share/OVMF/OVMF_CODE_4M.ms.fd)"
+    factory="$(first_file /usr/share/OVMF/OVMF_VARS_4M.ms.fd)"
+    MACHINE=(-machine "q35,smm=on" -global "driver=cfi.pflash01,property=secure,value=on")
+    failed=0
+
+    # 1. A PC on which the user has enrolled the certificate
+    virt-fw-vars --input "${factory}" --output "${WORK}/enrolled.fd" \
+        --add-mok 605dab50-e046-4300-abb6-3dd810dd8b23 "${SECURE_BOOT_CERT}"
+    echo "::group::Start with Secure Boot on, certificate enrolled"
+    VARS="${WORK}/enrolled.fd"
+    boot_once
+    tail -n 25 "${LOG}" | cut -c1-200 || :
+    echo "::endgroup::"
+    echo "Secure Boot on, certificate enrolled:"
+    check "reached its running state" "${RUNNING}"
+    check "the kernel sees Secure Boot" '[Ss]ecure boot enabled'
+    enrolled_failed="${failed}"
+
+    # 2. The same PC without it. Everything else is equal, so if the first one
+    #    started and this one does not, it is the signature that decides.
+    echo "::group::Start with Secure Boot on, certificate not enrolled"
+    VARS="${factory}"
+    boot_once 90
+    tail -n 25 "${LOG}" | cut -c1-200 || :
+    echo "::endgroup::"
+    echo "Secure Boot on, certificate not enrolled:"
+    if seen "${KERNEL}"; then
+        echo "  WRONG   the kernel started although its certificate is not enrolled"
+        failed=1
+    elif (( enrolled_failed )); then
+        echo "  note    it did not start, which says nothing because the PC above did not start either"
+    else
+        echo "  ok      the kernel was refused: $(grep -aoiE -m 1 'bad shim signature|[^ ]* ?security violation|access denied|verification failed' "${LOG}" || echo 'no message on the serial port')"
+    fi
+    if (( failed )); then
+        echo "::error title=Boot test::The image did not pass the Secure Boot part of the boot test."
+        exit 1
+    fi
 fi
 echo "Boot test passed."

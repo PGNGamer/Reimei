@@ -3,7 +3,8 @@
 # same script the real image build uses, so the kernel can be started in a
 # virtual PC before anything depends on it.
 #
-# Build from the repository root, with the kernel packages in kernel/out:
+# Build from the repository root, with the kernel packages in kernel/out and the
+# result of kernel/sign-kernel.sh in kernel/signed (which may be empty):
 #   podman build -f kernel/test/Containerfile -t reimei-kernel-test .
 #   podman build -f kernel/test/Containerfile --target nvidia .   (NVIDIA driver build check)
 
@@ -12,6 +13,7 @@ ARG BASE_IMAGE=quay.io/fedora/fedora-kinoite:45
 FROM scratch AS ctx
 COPY build_files/kernel /kernel
 COPY kernel/out /kernel-image/rpms
+COPY kernel/signed /kernel-image/signed
 COPY system_files/usr/lib/sysctl.d /settings/sysctl.d
 COPY system_files/usr/lib/tmpfiles.d /settings/tmpfiles.d
 

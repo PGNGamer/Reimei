@@ -68,6 +68,29 @@ dnf5 -y install --setopt=install_weak_deps=False \
     "$(pick kernel-modules-core)" "$(pick kernel-modules-extra)"
 test -f "/usr/lib/modules/${NEW}/vmlinuz"
 
+# The same kernel with Reimei's signature for Secure Boot, or with none at all
+# (kernel/sign-kernel.sh). It goes in place of the packaged file, whose signature
+# may be a test one that no PC trusts. The image says who signed its kernel:
+# "none", or "reimei <SHA-256 of the certificate>". An image without this file
+# has Fedora's kernel, signed by Fedora.
+SIGNED="$(dirname "${RPMS}")/signed"
+install -d /usr/share/reimei
+if [[ -f "${SIGNED}/vmlinuz" ]]; then
+    install -m 0755 "${SIGNED}/vmlinuz" "/usr/lib/modules/${NEW}/vmlinuz"
+    install -m 0644 "${SIGNED}/signer" /usr/share/reimei/kernel-signer
+    if [[ -f "${SIGNED}/certificate.der" ]]; then
+        install -D -m 0644 "${SIGNED}/certificate.der" /usr/share/reimei/secure-boot/reimei.der
+    fi
+    # The checksum beside it is only read in FIPS mode; keep it true all the same
+    hmac="/usr/lib/modules/${NEW}/.vmlinuz.hmac"
+    if [[ -f "${hmac}" ]] && command -v sha512hmac >/dev/null; then
+        (cd "/usr/lib/modules/${NEW}" && sha512hmac vmlinuz > "${hmac}")
+    fi
+else
+    echo none > /usr/share/reimei/kernel-signer
+fi
+echo "Kernel signed by: $(cat /usr/share/reimei/kernel-signer)"
+
 ### 2. What the drivers need ###################################################
 
 # The kernel's build files. The image build uses them afterwards to compile the

@@ -48,8 +48,33 @@ The image build then takes the packages from there and runs `build_files/kernel/
 ## What has to be kept up
 
 - **A new kernel series needs a new BORE patch.** When Fedora moves from, say, 7.3 to 7.4, the build stops with "No scheduler patch fits" until the matching patch from the BORE repository is added to `kernel/patches`. Until then the last published Reimei kernel stays in use.
-- **Secure Boot.** Fedora's kernel is signed by Fedora; a kernel Reimei compiles is not. PCs must have Secure Boot switched off until Reimei has its own signing key and PCs have enrolled it.
+- **Secure Boot.** See below. Until Reimei has its own signing key, PCs with this kernel need Secure Boot off.
 - **Drivers outside the kernel** (NVIDIA's) are compiled for Reimei's kernel during the image build. If that fails the image build fails, and PCs stay on the last good version.
+
+## Secure Boot
+
+A PC with Secure Boot on starts only a kernel signed with a key it trusts. Fedora's kernel has such a signature; one that Reimei compiles needs a signature of Reimei's own, and each PC has to be told once to trust it.
+
+`kernel/sign-kernel.sh` does the signing, in a job of its own after the compile. It first removes whatever signature the packages came with: Fedora's build recipe, used outside Fedora, may sign with a public test certificate that no PC trusts.
+
+| | Without a key (now) | With a key |
+|---|---|---|
+| The published kernel | has no signature | is signed by Reimei |
+| `/usr/share/reimei/kernel-signer` in the image | `none` | `reimei <SHA-256 of the certificate>` |
+| A PC with Secure Boot on | does not start it | starts it once the certificate is enrolled |
+
+To switch signing on:
+
+1. Make the key pair on a PC you trust. Keep a copy of `reimei.key` somewhere safe and never put it in the repository: whoever has it can make a kernel that Reimei PCs trust.
+   ```
+   openssl req -new -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 -subj "/CN=Reimei Secure Boot/" -keyout reimei.key -out reimei.pem
+   ```
+2. Add the contents of `reimei.key` to the repository's Actions secrets as `REIMEI_SECURE_BOOT_KEY`.
+3. Commit `reimei.pem`, the public half, as `kernel/secure-boot/reimei.pem`.
+
+On each PC, once: `sudo mokutil --import /usr/share/reimei/secure-boot/reimei.der`, choose a password, restart, and pick "Enroll MOK" on the blue screen that appears.
+
+The start-up test covers this on every run, with a throwaway key when there is no real one: with Secure Boot on, the kernel has to start on a virtual PC that has the certificate, and has to be refused on one that does not.
 
 ## What was left out, and why
 
