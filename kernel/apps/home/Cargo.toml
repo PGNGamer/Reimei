@@ -1,0 +1,13 @@
+[package]
+name = "home"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "home"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+reimei-sdk = { path = "../../sdk" }
