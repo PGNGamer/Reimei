@@ -16,10 +16,9 @@
 #       Bazzite-based Reimei is proven to survive the move to Reimei's own base.
 #
 #   tests/image-test.sh --iso INSTALLER.iso
-#       The installer. Starts the ISO as a person would and takes pictures of
-#       its screens, then installs from it onto an empty virtual drive with the
-#       answers the Reimei installer screens would write, starts the installed
-#       PC and checks it like a new PC.
+#       The installer. Starts the ISO as a person would, goes through Reimei's
+#       installer screens with the keyboard, installs onto an empty virtual
+#       drive, starts the installed PC and checks it like a new PC.
 #
 # Pictures of the screen are saved in the work folder (screens/) and printed
 # into the log as text, so a build log alone shows what the PC showed.
@@ -117,6 +116,19 @@ time.sleep(2)
 drain()
 s.close()
 PY
+}
+
+# Presses keys on the virtual PC's keyboard, one after the other
+press() {
+    local key
+    for key in "$@"; do
+        qemu_command "sendkey ${key}" || :
+    done
+}
+
+# Whether the installer's screens have reported this
+said() {
+    sudo grep -qx "$1" "${REPORT}" 2>/dev/null
 }
 
 # Takes a picture of the virtual PC's screen
@@ -619,70 +631,59 @@ iso_pc() {
     sudo rm -f "${DISK}"
     truncate -s 64G "${DISK}"
 
-    # 1. As a person meets it: start from the disc, answer nothing.
+    # 1. Start from the disc, as a person does.
     echo "The installer as a person meets it:"
-    start_vm "${disc[@]}"
+    start_vm "${disc[@]}" -no-reboot
     sleep 15
     screenshot "iso-1-boot-menu"
     # Enter: take the boot menu's own choice now instead of waiting out its countdown.
     # That choice checks the disc for damage first, then starts the installer.
-    qemu_command "sendkey ret" || :
-    local n
-    for n in 2 3 4; do
-        sleep 75
-        screenshot "iso-${n}-installer-after-$(( (n - 1) * 75 + 15 ))s"
+    press ret
+    local waited=0
+    until said ready; do
+        sleep 10
+        waited=$((waited + 10))
+        if ((waited >= 600)) || said no-display || said stopped || said too-late; then
+            echo "  FAIL  Reimei's installer screens did not come up (they said: $(sudo cat "${REPORT}" 2>/dev/null | paste -sd ' '))"
+            failed=1
+            screenshot "iso-2-no-screens"
+            show_serial 80
+            return 0
+        fi
     done
-    if grep -qx ready "${REPORT}" 2>/dev/null || sudo grep -qx ready "${REPORT}" 2>/dev/null; then
-        echo "  ok    Reimei's installer screens came up"
-    else
-        echo "  FAIL  Reimei's installer screens did not come up (they reported: $(sudo cat "${REPORT}" 2>/dev/null | paste -sd ' '))"
-        failed=1
-        show_serial 60
-    fi
-    stop_vm
-    sleep 3
-
-    # 2. Install. The answers are the file the Reimei installer screens write
-    # once a drive is chosen (installer/ui/app.py), handed over on a second
-    # small drive, which is the installer's own way of taking answers.
-    echo "::group::The answers"
-    mkdir -p "${WORK}/answers"
-    python3 - "${HERE}/../installer/ui" > "${WORK}/answers/ks.cfg" <<'PY'
-import sys
-sys.path.insert(0, sys.argv[1])
-sys.dont_write_bytecode = True
-import app
-print(app.kickstart_text("vda"))
-PY
-    # Only for this test: remote access for the checks, and no download of the
-    # default apps (several gigabytes that the checks do not need).
-    cat >> "${WORK}/answers/ks.cfg" <<KS
-%post
-systemctl enable sshd.service
-systemctl mask reimei-first-boot-apps.service
-mkdir -p /etc/tmpfiles.d
-cat > /etc/tmpfiles.d/image-test-root-ssh.conf <<CONF
-d /root/.ssh 0700 root root - -
-f~ /root/.ssh/authorized_keys 600 root root - $(base64 -w 0 "${WORK}/key.pub")
-CONF
-%end
-KS
-    cat "${WORK}/answers/ks.cfg"
-    rm -f "${WORK}/answers.img"
-    truncate -s 32M "${WORK}/answers.img"
-    mkfs.ext4 -q -L OEMDRV -d "${WORK}/answers" "${WORK}/answers.img"
-    echo "::endgroup::"
-
-    echo "Install from the disc:"
-    start_vm "${disc[@]}" -drive "if=virtio,format=raw,readonly=on,file=${WORK}/answers.img" -no-reboot
+    echo "  ok    Reimei's installer screens came up after about ${waited} s"
     sleep 15
-    qemu_command "sendkey ret" || :
+    screenshot "iso-2-welcome"
+
+    # 2. Go through the screens with the keyboard: Begin, the one drive there is,
+    # Continue, the tick box, Erase drive and install.
+    press tab ret
+    sleep 3
+    press tab ret
+    screenshot "iso-3-drive"
+    press tab tab ret
+    sleep 3
+    press tab spc
+    screenshot "iso-4-confirm"
+    press tab ret
+    waited=0
+    until said installing; do
+        sleep 5
+        waited=$((waited + 5))
+        if ((waited >= 90)); then
+            echo "  FAIL  the installer screens did not start the installation"
+            failed=1
+            screenshot "iso-5-not-started"
+            return 0
+        fi
+    done
+    echo "  ok    the screens started the installation"
     # The installer restarts the PC when it is done; with -no-reboot that ends QEMU
-    local waited=15
+    waited=0
     while vm_is_running; do
         sleep 15
         waited=$((waited + 15))
-        if ((waited == 240)) || ((waited % 600 == 0)); then
+        if ((waited == 120)) || ((waited % 600 == 0)); then
             screenshot "iso-5-installing-after-$((waited / 60))min"
         fi
         if ((waited >= 3600)); then
@@ -696,7 +697,12 @@ KS
     sudo rm -f "${WORK}/qemu.pid"
 
     # 3. The installed PC, without the disc
-    SAME_PC=1 start_vm
+    # Nothing was added to it for the test. The virtual PC's firmware hands it two
+    # settings instead: remote access for the checks, and no download of the default
+    # apps (several gigabytes that the checks do not need).
+    SAME_PC=1 start_vm \
+        -smbios "type=11,value=io.systemd.credential.binary:systemd.unit-dropin.multi-user.target~image-test=$(printf '[Unit]\nWants=sshd.service\n' | base64 -w 0)" \
+        -smbios "type=11,value=io.systemd.credential.binary:systemd.unit-dropin.reimei-first-boot-apps.service~image-test=$(printf '[Unit]\nConditionPathExists=/nowhere\n' | base64 -w 0)"
     wait_for_vm 900 || { failed=1; return 0; }
     # Where it will look for updates: the public address, not the disc it came from
     local follows
