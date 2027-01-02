@@ -7,3 +7,6 @@ _build-*/**
 installer/lorax_templates/reimei.tmpl
 __pycache__/
 *.pyc
+
+# Kernel packages built by kernel/build-kernel.sh
+kernel/out/

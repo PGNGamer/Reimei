@@ -1,0 +1,55 @@
+#!/bin/bash
+# Shows which of Reimei's gaming kernel features are active on this PC.
+# Reads only; changes nothing. Run it in a terminal: reimei-gaming-status
+
+read_file() { cat "$1" 2>/dev/null || echo "not available"; }
+
+row() { printf '%-28s %s\n' "$1" "$2"; }
+
+release="$(uname -r)"
+if [[ "${release}" == *reimei* ]]; then
+    row "Kernel" "${release} (Reimei's own build)"
+else
+    row "Kernel" "${release} (not Reimei's build)"
+fi
+
+if [[ "$(read_file /proc/sys/kernel/sched_bore)" == "1" ]]; then
+    row "Game scheduler (BORE)" "on"
+elif [[ -e /proc/sys/kernel/sched_bore ]]; then
+    row "Game scheduler (BORE)" "built in, switched off (kernel.sched_bore=0)"
+else
+    row "Game scheduler (BORE)" "not in this kernel"
+fi
+
+# The kernel only tells root directly; otherwise work it out from the boot
+# options and the kernel's built-in default.
+preempt="$(sed -n 's/.*(\([a-z]*\)).*/\1/p' /sys/kernel/debug/sched/preempt 2>/dev/null)"
+if [[ -z "${preempt}" ]]; then
+    preempt="$(grep -oE '(^| )preempt=[a-z]+' /proc/cmdline | tail -n 1 | cut -d= -f2)"
+fi
+if [[ -z "${preempt}" ]]; then
+    if grep -qx 'CONFIG_PREEMPT=y' "/usr/lib/modules/${release}/config" 2>/dev/null; then
+        preempt=full
+    elif grep -qx 'CONFIG_PREEMPT_LAZY=y' "/usr/lib/modules/${release}/config" 2>/dev/null; then
+        preempt=lazy
+    fi
+fi
+case "${preempt}" in
+    full) row "Instant task switching" "on" ;;
+    "") row "Instant task switching" "unknown" ;;
+    *) row "Instant task switching" "off (${preempt})" ;;
+esac
+
+if [[ -e /dev/ntsync ]]; then
+    row "Windows game sync (ntsync)" "available"
+else
+    row "Windows game sync (ntsync)" "not available"
+fi
+
+row "Memory map limit" "$(read_file /proc/sys/vm/max_map_count)"
+row "Split-lock slowdown" "$([[ "$(read_file /proc/sys/kernel/split_lock_mitigate)" == "0" ]] && echo off || echo on)"
+row "Swap to compressed memory" "swappiness $(read_file /proc/sys/vm/swappiness), $(awk 'NR > 1 && $1 ~ /zram/ { n++ } END { print n + 0 }' /proc/swaps) zram device(s)"
+ttl="$(cat /sys/kernel/mm/lru_gen/min_ttl_ms 2>/dev/null)"
+row "Freeze protection" "${ttl:+${ttl} ms}${ttl:-not available}"
+hz="$(grep -m 1 -oE 'CONFIG_HZ=[0-9]+' "/usr/lib/modules/${release}/config" 2>/dev/null | cut -d= -f2)"
+row "Timer" "${hz:+${hz} Hz}${hz:-unknown}"
