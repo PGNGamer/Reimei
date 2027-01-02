@@ -49,6 +49,10 @@ jobs:
         run: python3 tools/test.py crash
       - name: Home screen, game, and back (1920x1080)
         run: python3 tools/test.py boot --res 1920x1080
+      - name: The same with only a USB keyboard, then unplug it and plug in another
+        run: python3 tools/test.py boot --usb --res 1920x1080
+      - name: Self-test with a USB keyboard on a controller without an interrupt
+        run: python3 tools/test.py selftest --usb-poll
 
       - name: Keep the USB image and the screenshots
         if: always()

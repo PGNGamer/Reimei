@@ -23,11 +23,14 @@ ap.add_argument("mode", choices=["selftest", "crash", "boot"])
 ap.add_argument("--cpus", type=int, default=4)
 ap.add_argument("--cpu", default="IvyBridge")
 ap.add_argument("--mem", type=int, default=2048)
+ap.add_argument("--usb", action="store_true", help="USB keyboard and mouse, and no PS/2 controller at all")
+ap.add_argument("--usb-poll", action="store_true", help="like --usb, but the controller has no interrupt")
 ap.add_argument("--res", help="screen size, e.g. 1920x1080")
 ap.add_argument("--timeout", type=int, default=240)
 args = ap.parse_args()
 
-tag = f"{args.mode}-{args.cpus}"
+usb = args.usb or args.usb_poll
+tag = f"{args.mode}-{args.cpus}" + ("-usb" if usb else "")
 img = out / f"test-{tag}.img"
 shutil.copy(out / "reimei.img", img)
 auto = {"selftest": "selftest", "crash": "crashtest"}.get(args.mode)
@@ -41,12 +44,13 @@ if mon.exists():
     mon.unlink()
 
 qemu = subprocess.Popen(
-    ["qemu-system-x86_64", "-machine", "q35", "-cpu", args.cpu, "-smp", str(args.cpus), "-m", str(args.mem),
+    ["qemu-system-x86_64", "-machine", "q35,i8042=off" if usb else "q35", "-cpu", args.cpu, "-smp", str(args.cpus), "-m", str(args.mem),
      "-drive", f"if=pflash,format=raw,readonly=on,file={code}", "-drive", f"if=pflash,format=raw,file={vars_}",
      "-drive", f"format=raw,file={img}", "-serial", "stdio", "-display", "none", "-no-reboot",
      "-monitor", f"unix:{mon},server,nowait"]
     # The kernel writes the first program's exit code to port 0xF4. Only the
     # self-test wants the emulator to close on that.
+    + (["-device", "qemu-xhci" if args.usb_poll else "nec-usb-xhci,msi=on,msix=off", "-device", "usb-kbd,id=kbd0", "-device", "usb-mouse"] if usb else [])
     + (["-vga", "none", "-device", "VGA,xres={},yres={}".format(*args.res.split("x"))] if args.res else [])
     + (["-device", "isa-debug-exit,iobase=0xf4,iosize=0x04"] if args.mode == "selftest" else []),
     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
@@ -119,6 +123,14 @@ try:
                 time.sleep(4)
                 monitor("sendkey f12")
                 ok = wait_for("home: ready", 60) and not any("PANIC" in l or "FAULT" in l for l in log)
+                if ok and usb:
+                    # Pull the keyboard out and plug another one in.
+                    monitor("device_del kbd0")
+                    ok = wait_for("unplugged", 20)
+                    monitor("device_add usb-kbd,id=kbd1")
+                    ok = ok and wait_for("usb: keyboard", 20)
+                    monitor("sendkey ret")
+                    ok = ok and wait_for("daybreak: ready", 60)
 finally:
     qemu.kill()
 print(f"{tag}: {'PASSED' if ok else 'FAILED'}")

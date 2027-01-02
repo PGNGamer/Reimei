@@ -2,7 +2,7 @@
 
 A kernel written from scratch for one job: running a game. It is the start of the ground-up rebuild of Reimei. Everything in this folder is original Rust and assembly; no code from Linux or any other kernel or library is used, only Rust's own `core` and `alloc`.
 
-> **Status: it boots and runs a game in an emulator. It has not been started on a real PC yet.** It cannot run Steam, Proton or existing PC games, and it has no graphics-card, sound, USB, disk or network drivers. The Bazzite-based Reimei in the rest of this repository is untouched and is still the system to install.
+> **Status: it boots and runs a game in an emulator. It has not been started on a real PC yet.** It cannot run Steam, Proton or existing PC games, and it has no graphics-card, sound, disk or network drivers. The Bazzite-based Reimei in the rest of this repository is untouched and is still the system to install.
 
 | Home screen | Daybreak |
 |---|---|
@@ -16,7 +16,7 @@ Both pictures are from the emulator, at 1920x1080.
 - Runs one program at a time in user mode, in its own address space: the home screen or a game. A program that crashes or attacks the kernel is stopped and the home screen comes back. F12 leaves any game.
 - **Home**, a home screen that lists the games on the disk and shows what is in the PC.
 - **Daybreak**, a small first-person game drawn by the CPU across all game cores.
-- Keyboard and mouse through PS/2 (what emulators and some desktop PCs provide).
+- USB keyboards and mice plugged straight into the PC (xHCI controllers), including plugging and unplugging while it runs, and PS/2 keyboards and mice.
 - Picture through the screen the firmware set up, so it needs no graphics driver. Screens wider than 1280 pixels are drawn at half size and scaled up.
 
 ## What makes it a gaming kernel
@@ -33,7 +33,7 @@ Both pictures are from the emulator, at 1920x1080.
 | Vector registers are saved only when a thread is actually interrupted | Waiting, sleeping and waking cost a plain register switch |
 | The screen memory is mapped write-combining | Whole frames are copied to it in bursts |
 
-The kernel is about 3,000 lines: `core/src/sched.rs` (threads and scheduling), `user.rs` (programs and system calls), `arch.rs` (interrupt and system call entry), `paging.rs` and `mem.rs` (memory), `display.rs`, `input.rs`, `apic.rs` and `smp.rs` (interrupt controllers, other cores), `uefi.rs` (start-up). `abi/` is the contract between kernel and games, `sdk/` is what a game is written against, `apps/` holds the programs.
+The kernel is about 3,600 lines: `core/src/sched.rs` (threads and scheduling), `user.rs` (programs and system calls), `arch.rs` (interrupt and system call entry), `paging.rs` and `mem.rs` (memory), `display.rs`, `input.rs`, `usb.rs`, `apic.rs` and `smp.rs` (interrupt controllers, other cores), `uefi.rs` (start-up). `abi/` is the contract between kernel and games, `sdk/` is what a game is written against, `apps/` holds the programs.
 
 ## Building and trying it
 
@@ -55,12 +55,13 @@ Tested in QEMU (software emulation, no hardware acceleration), by `tools/test.py
 
 - the self-test program (`apps/selftest`): 17 checks covering system calls, memory, threads and locks, wake-ups between cores, sleep timing, threads sharing a core keeping their floating-point and 256-bit registers, frames, and a key press. Passes on 1, 2 and 4 cores, on an emulated Ivy Bridge processor (the test PC's generation: AVX, no AVX2), on the oldest 64-bit processor QEMU models, and on its newest; and with 2 GB and 10 GB of memory.
 - a program that writes to kernel memory is stopped, and the home screen starts after it;
-- the home screen, starting Daybreak, playing, and F12 back to the home screen, at 1280x800 and 1920x1080.
+- the home screen, starting Daybreak, playing, and F12 back to the home screen, at 1280x800 and 1920x1080;
+- all of that with only a USB keyboard and no PS/2 controller in the machine, on a USB controller with an interrupt and on one without, and with the keyboard pulled out and another plugged in.
 
 Not tested or not there:
 
 - **No real PC yet.** Timings measured in the emulator say nothing about real hardware, so none are quoted here.
-- **USB keyboards and mice do not work.** Only PS/2 input is there, so on most real PCs there is no way to press a key yet.
+- **USB input has only met emulated hardware.** Two parts exist for real PCs and cannot run in the emulator: taking the controller over from the firmware, and switching an Intel board's ports from the old controller to the new one. Keyboards and mice behind a USB hub, ones that do not offer the simple "boot" protocol, and PCs with only older USB controllers (EHCI, UHCI, OHCI) do not work.
 - The code path for firmware that starts the interrupt controller in "x2APIC" mode has never run.
 - No vertical sync: the firmware screen gives no signal for it, so frames can tear.
 - No power-off or restart; hold the power button.
@@ -68,7 +69,7 @@ Not tested or not there:
 
 ## Next
 
-1. First start on the test PC from a USB stick, and a USB keyboard driver (xHCI), so the home screen can be used there.
+1. First start on the test PC from a USB stick.
 2. Sound, and loading and saving files.
 3. A first real game as a program on top (a port of an open-source one).
 4. A driver for the test PC's Radeon RX 550, so games are drawn by the graphics card.

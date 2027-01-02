@@ -16,11 +16,13 @@ mod display;
 mod input;
 mod mem;
 mod paging;
+mod pci;
 mod sched;
 mod serial;
 mod smp;
 mod sync;
 mod uefi;
+mod usb;
 mod user;
 
 use core::arch::asm;
@@ -51,26 +53,20 @@ pub extern "efiapi" fn efi_main(image: *mut core::ffi::c_void, st: *const uefi::
     }
 }
 
-unsafe fn pci_read(bus: u32, devfn: u32, off: u32) -> u32 {
-    asm!("out dx, eax", in("dx") 0xCF8u16, in("eax") 0x8000_0000 | bus << 16 | devfn << 8 | off);
-    let v: u32;
-    asm!("in eax, dx", in("dx") 0xCFCu16, out("eax") v);
-    v
-}
 /// List the devices in the PC. Nothing is driven yet; the list is shown on the
 /// home screen so that it can be read off a real machine.
 unsafe fn pci_scan(out: &mut [PciDev; MAX_PCI]) -> u32 {
     let mut n = 0;
     for bus in 0..256 {
         for devfn in 0..256 {
-            if devfn & 7 != 0 && pci_read(bus, devfn & !7, 0x0C) >> 16 & 0x80 == 0 {
+            if devfn & 7 != 0 && pci::read(bus, devfn & !7, 0x0C) >> 16 & 0x80 == 0 {
                 continue;
             }
-            let id = pci_read(bus, devfn, 0);
+            let id = pci::read(bus, devfn, 0);
             if id & 0xFFFF == 0xFFFF || n == MAX_PCI {
                 continue;
             }
-            let class = pci_read(bus, devfn, 8);
+            let class = pci::read(bus, devfn, 8);
             out[n] = PciDev {
                 vendor: id as u16,
                 device: (id >> 16) as u16,
@@ -108,6 +104,7 @@ extern "sysv64" fn kmain(buffers: u64, stack_top: u64) -> ! {
         }
         let plan = display::plan(&info.screen);
         display::init(info.screen, plan, buffers);
+        usb::find((*cpu0).apic_id);
         smp::start(&acpi, info.low_pages);
         input::init();
 
@@ -159,6 +156,7 @@ extern "sysv64" fn kmain(buffers: u64, stack_top: u64) -> ! {
         user::boot_request();
         display::PRESENTER.store(sched::spawn_kernel(0, display::presenter), SeqCst);
         user::SUPERVISOR.store(sched::spawn_kernel(0, user::supervisor), SeqCst);
+        usb::start();
         sched::idle()
     }
 }

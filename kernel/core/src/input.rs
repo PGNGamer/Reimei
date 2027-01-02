@@ -1,8 +1,9 @@
-//! Keyboard and mouse through the PC's PS/2 controller.
+//! Keyboard and mouse events, and the PC's PS/2 controller.
 //!
 //! Every event is stamped with the CPU clock inside the interrupt handler and
 //! written to the page shared with the game, so a game can measure exactly how
-//! old an input is when its frame reaches the screen. USB input is not here yet.
+//! old an input is when its frame reaches the screen. USB devices (usb.rs) feed
+//! the same events.
 use crate::cpu::{inb, outb, rdtsc};
 use crate::display::{shared, shared_ptr};
 use crate::{log, sched};
@@ -70,24 +71,20 @@ pub unsafe fn init() {
 }
 
 unsafe fn push(kind: u16, code: u16, value: i16, value2: i16) {
+    // Both the PS/2 interrupt and the USB thread come through here.
+    let irq = crate::sync::irq_save();
     let s = shared();
     let seq = s.input_seq.load(SeqCst);
     let slot = &raw mut (*shared_ptr()).events[seq as usize % EVENTS];
     slot.write_volatile(InputEvent { tsc: rdtsc(), kind, code, value, value2 });
     s.input_seq.store(seq.wrapping_add(1), SeqCst);
     sched::futex_wake(&s.input_seq as *const _ as u64, u64::MAX);
+    crate::sync::irq_restore(irq);
 }
 
-unsafe fn key_byte(b: u8) {
-    if b == 0xE0 {
-        EXT.store(true, SeqCst);
-        return;
-    }
-    if b == 0xE1 {
-        return;
-    }
-    let code = b & 0x7F | if EXT.swap(false, SeqCst) { 0x80 } else { 0 };
-    let down = b & 0x80 == 0;
+/// A key went down or up. `code` is a set-1 scan code, plus 0x80 for the
+/// extended keys.
+pub unsafe fn key_event(code: u8, down: bool) {
     let word = &shared().keys[code as usize >> 5];
     let bit = 1u32 << (code & 31);
     if (word.load(SeqCst) & bit != 0) == down {
@@ -102,6 +99,34 @@ unsafe fn key_byte(b: u8) {
     if down && code == reimei_abi::key::F12 {
         crate::user::go_home();
     }
+}
+
+/// The mouse moved (down is positive) or its buttons changed.
+pub unsafe fn mouse_event(dx: i16, dy: i16, buttons: u32) {
+    let s = shared();
+    if dx != 0 || dy != 0 {
+        s.mouse_x.fetch_add(dx as i32, SeqCst);
+        s.mouse_y.fetch_add(dy as i32, SeqCst);
+        push(EV_MOUSE, 0, dx, dy);
+    }
+    let old = s.buttons.swap(buttons & 7, SeqCst);
+    for i in 0..3 {
+        if (old ^ buttons) & 1 << i != 0 {
+            push(EV_BUTTON, i, (buttons >> i & 1) as i16, 0);
+        }
+    }
+}
+
+unsafe fn key_byte(b: u8) {
+    if b == 0xE0 {
+        EXT.store(true, SeqCst);
+        return;
+    }
+    if b == 0xE1 {
+        return;
+    }
+    let code = b & 0x7F | if EXT.swap(false, SeqCst) { 0x80 } else { 0 };
+    key_event(code, b & 0x80 == 0);
 }
 
 unsafe fn mouse_byte(b: u8) {
@@ -121,18 +146,7 @@ unsafe fn mouse_byte(b: u8) {
     }
     let dx = PKT[1].load(SeqCst) as i16 - if flags & 0x10 != 0 { 256 } else { 0 };
     let dy = -(b as i16 - if flags & 0x20 != 0 { 256 } else { 0 });
-    let s = shared();
-    if dx != 0 || dy != 0 {
-        s.mouse_x.fetch_add(dx as i32, SeqCst);
-        s.mouse_y.fetch_add(dy as i32, SeqCst);
-        push(EV_MOUSE, 0, dx, dy);
-    }
-    let old = s.buttons.swap(flags as u32 & 7, SeqCst);
-    for i in 0..3 {
-        if (old ^ flags as u32) & 1 << i != 0 {
-            push(EV_BUTTON, i, (flags >> i & 1) as i16, 0);
-        }
-    }
+    mouse_event(dx, dy, flags as u32);
 }
 
 pub unsafe fn irq() {

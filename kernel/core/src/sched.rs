@@ -341,6 +341,13 @@ pub unsafe fn sleep_until(deadline: u64) {
     }
 }
 
+/// Sleep from a kernel service thread (which runs with interrupts on).
+pub unsafe fn ksleep_us(us: u64) {
+    asm!("cli");
+    sleep_until(rdtsc() + TSC_HZ.load(SeqCst) / 1_000_000 * us);
+    asm!("sti");
+}
+
 /// Called at the end of every interrupt.
 pub unsafe fn tick(from_user: bool) {
     if PANICKED.load(SeqCst) {

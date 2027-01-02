@@ -7,6 +7,7 @@ pub const V_TIMER: u64 = 0x40;
 pub const V_RESCHED: u64 = 0x41;
 pub const V_KBD: u64 = 0x42;
 pub const V_MOUSE: u64 = 0x43;
+pub const V_USB: u64 = 0x44;
 pub const V_SPURIOUS: u64 = 0xFF;
 
 pub const KCODE: u64 = 0x08;
@@ -303,6 +304,7 @@ extern "sysv64" fn interrupt_handler(f: &mut Frame) {
             }
             V_TIMER => (*sched::percpu()).armed = u64::MAX,
             V_KBD | V_MOUSE => crate::input::irq(),
+            V_USB => crate::usb::irq(),
             V_SPURIOUS => return,
             _ => {}
         }
