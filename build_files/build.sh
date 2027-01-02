@@ -673,6 +673,65 @@ for modules_dir in /usr/lib/modules/*/; do
 done
 ((found_kernel))
 
+# Whose key the kernel is signed with, for the image's label (see rechunk in the
+# Justfile). A PC with Secure Boot on uses it to leave out a version it could not
+# start (reimei-secure-boot-check). One of:
+#   fedora           Fedora's own key, which PCs trust as they come
+#   64 hex digits    Reimei's key, given by its certificate's SHA-256; a PC trusts
+#                    it once the key was enrolled there
+#   none             no signature, or one that no PC trusts (a kernel built outside
+#                    Fedora gets a public test signature)
+# kernel/install.sh leaves "none" or "reimei <SHA-256>" here when it put in Reimei's
+# kernel. What counts is what is really on the kernel.
+SIGNER=/usr/share/reimei/kernel-signer
+claimed="$(cat "${SIGNER}" 2>/dev/null || :)"
+command -v openssl
+python3 - "${claimed#reimei }" /usr/lib/modules/*/vmlinuz > "${SIGNER}.new" <<'PY'
+import hashlib
+import re
+import struct
+import subprocess
+import sys
+
+def certificates(path):
+    """(SHA-256, issuer) of each certificate in the signatures of a program the firmware starts."""
+    data = open(path, "rb").read()
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    assert data[pe:pe + 4] == b"PE\0\0", f"{path} is not a program the firmware can start"
+    optional = pe + 24
+    tables = optional + {0x10B: 96, 0x20B: 112}[struct.unpack_from("<H", data, optional)[0]]
+    place, size = struct.unpack_from("<II", data, tables + 4 * 8)   # the certificate table
+    found, end = [], place + size
+    while size and place + 8 < end:
+        length = struct.unpack_from("<I", data, place)[0]
+        if length <= 8:
+            break
+        text = subprocess.run(["openssl", "pkcs7", "-inform", "DER", "-print_certs"], input=data[place + 8:place + length],
+                              capture_output=True, check=True).stdout.decode()
+        for issuer, pem in re.findall(r"issuer=(.*?)\n(-----BEGIN.*?END CERTIFICATE-----)", text, re.S):
+            der = subprocess.run(["openssl", "x509", "-outform", "DER"], input=pem.encode(), capture_output=True, check=True).stdout
+            found.append((hashlib.sha256(der).hexdigest(), issuer.strip()))
+        place += (length + 7) & ~7
+    return found
+
+def signer(path, claimed):
+    found = certificates(path)
+    for fingerprint, issuer in found:
+        print(f"{path}: signed by {fingerprint}, issued by {issuer}", file=sys.stderr)
+    if any("Fedora Secure Boot CA" in issuer for _, issuer in found):
+        return "fedora"
+    if re.fullmatch("[0-9a-f]{64}", claimed) and claimed in (fingerprint for fingerprint, _ in found):
+        return claimed
+    return "none"
+
+signers = {signer(path, sys.argv[1].strip().lower()) for path in sys.argv[2:]}
+print(signers.pop() if len(signers) == 1 else "none")
+PY
+mv -f "${SIGNER}.new" "${SIGNER}"
+echo "Kernel signed by: $(cat "${SIGNER}")"
+# Fedora's kernel is always signed by Fedora; anything else means this looked wrong
+[[ -n "${claimed}" || "$(cat "${SIGNER}")" == fedora ]]
+
 ### 18. Last look #############################################################
 # No package from another system than Fedora and the sources named in base.sh,
 # and a list of any file that names one, for the build log.

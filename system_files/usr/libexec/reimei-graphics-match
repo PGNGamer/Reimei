@@ -95,6 +95,14 @@ if [[ "${staged#docker://}" == "${target}" ]]; then
     exit 0
 fi
 
+# Not to an image that this PC could not start
+"${REIMEI_SECURE_BOOT_CHECK:-/usr/libexec/reimei-secure-boot-check}" "${target}"
+case $? in
+    0) ;;
+    10) log "${target} does not start while Secure Boot is on; staying on ${name}"; exit 0 ;;
+    *) log "could not ask about ${target} (no internet yet?); it is tried again later"; exit 1 ;;
+esac
+
 log "this PC's graphics call for ${want}; it runs ${name}. Downloading ${target}"
 move() {
     if [[ "${own_packages}" == true ]]; then

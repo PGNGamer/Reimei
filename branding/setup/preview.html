@@ -36,6 +36,8 @@ body {
 }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--light); outline-offset: 3px; border-radius: 6px; }
+/* Headings get the focus on a new screen so that they are read out; they are nothing to press */
+h1:focus-visible, h2:focus-visible { outline: none; }
 
 /* ---------- moving background ---------- */
 .sky { position: fixed; inset: 0; overflow: hidden; z-index: 0; pointer-events: none; }
