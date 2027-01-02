@@ -60,7 +60,7 @@ opens_with() {
 opens_with reimei-run-exe.desktop \
     application/x-ms-dos-executable application/x-msdownload application/vnd.microsoft.portable-executable \
     application/x-ms-ne-executable application/x-dosexec \
-    application/x-msi application/x-ms-patch application/x-ms-update \
+    application/x-msi application/microsoftpatch application/microsoftupdate \
     application/x-bat application/x-ms-shortcut application/x-mswinurl \
     text/x-ms-regedit text/vbscript text/vbscript.encode application/x-windows-script application/hta \
     application/vnd.ms-htmlhelp application/winhlp \
@@ -113,57 +113,63 @@ update-desktop-database /usr/share/applications
 
 ### Stop the build if a double-click would not work ###########################
 
+# Everything that is wrong is listed before the build stops
+wrong=0
+
+# What the desktop opens a kind of file with. (The whole answer is read first: a
+# pipe into "grep -q" can end the build by closing early, exit 141.)
+opener() {
+    local answer
+    answer="$(LC_ALL=C XDG_CURRENT_DESKTOP=KDE gio mime "$1" || :)"
+    echo "${answer%%$'\n'*}"
+}
+
 # The desktop has to answer with one of the apps named above for each kind
 command -v umu-run
+set +x
 for kind in "${!DEFAULTS[@]}"; do
     # Okular and Gwenview are not in the image, and Firefox is added later in
     # build.sh; tests/image-checks.sh looks at those on the running system
     [[ "${DEFAULTS[${kind}]}" != *";"* ]] || continue
-    # Read the whole answer first: a pipe into "grep -q" can end the build by
-    # closing early (exit 141).
-    answer="$(LC_ALL=C XDG_CURRENT_DESKTOP=KDE gio mime "${kind}")"
-    if [[ "${answer%%$'\n'*}" != *"${DEFAULTS[${kind}]}" ]]; then
-        echo "${kind} should open with ${DEFAULTS[${kind}]}, but: ${answer%%$'\n'*}" >&2
-        exit 1
+    found="$(opener "${kind}")"
+    if [[ "${found}" != *"${DEFAULTS[${kind}]}" ]]; then
+        echo "${kind} should open with ${DEFAULTS[${kind}]}, but: ${found}" >&2
+        wrong=1
     fi
 done
 
-# The system has to recognise a file by its name
+# A file is recognised by its name; what it is taken for has to open right too
 names=/tmp/reimei-file-names
 mkdir -p "${names}"
-while read -r name kind; do
-    printf 'x\n' >"${names}/file.${name}"
-    found="$(gio info -a standard::fast-content-type "${names}/file.${name}" | sed -n 's/.*fast-content-type: //p')"
-    if [[ "${found}" != "${kind}" ]]; then
-        echo ".${name} is taken for ${found}, expected ${kind}" >&2
-        exit 1
-    fi
-done <<'NAMES'
-msi application/x-msi
-msp application/x-ms-patch
-msu application/x-ms-update
-bat application/x-bat
-cmd application/x-bat
-CMD application/x-bat
-lnk application/x-ms-shortcut
-url application/x-mswinurl
-reg text/x-ms-regedit
-vbs text/vbscript
-wsf application/x-windows-script
-hta application/hta
-docx application/vnd.openxmlformats-officedocument.wordprocessingml.document
-xlsx application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
-pptx application/vnd.openxmlformats-officedocument.presentationml.presentation
-doc application/msword
-xls application/vnd.ms-excel
-ppt application/vnd.ms-powerpoint
-iso application/vnd.efi.iso
+while read -r app endings; do
+    for ending in ${endings}; do
+        printf 'x\n' >"${names}/file.${ending}"
+        kind="$(gio info -a standard::fast-content-type "${names}/file.${ending}" | sed -n 's/.*fast-content-type: //p')"
+        found="$(opener "${kind:-unknown}")"
+        echo ".${ending}: ${kind:-unknown}, ${found##*: }"
+        if [[ "${found}" != *"${app}" ]]; then
+            echo ".${ending} (${kind:-unknown}) should open with ${app}, but: ${found}" >&2
+            wrong=1
+        fi
+    done
+done <<NAMES
+reimei-run-exe.desktop exe EXE scr cpl dll msi MSI msp msu bat cmd CMD lnk url reg vbs vbe wsf hta chm hlp appx appxbundle msix msixbundle appinstaller
+reimei-open-disc.desktop iso img
+${WRITER} doc docx docm dotx rtf wps
+${CALC} xls xlsx xlsm xlsb csv
+${IMPRESS} ppt pps pptx ppsx pptm
+${DRAW} vsd vsdx pub
+org.kde.ark.desktop zip rar 7z cab
+org.kde.kwrite.desktop txt log nfo ps1
+org.kde.kfontview.desktop ttf ttc
 NAMES
 rm -rf "${names}"
+set -x
 
 # Documents made with Microsoft's fonts get a font of the same width
 for pair in "Calibri=Carlito" "Cambria=Caladea" "Arial=Liberation Sans" "Times New Roman=Liberation Serif" "Courier New=Liberation Mono"; do
     found="$(fc-match -f '%{family[0]}' "${pair%%=*}")"
     echo "Font for ${pair%%=*}: ${found}"
-    [[ "${found}" == "${pair#*=}" ]]
+    [[ "${found}" == "${pair#*=}" ]] || wrong=1
 done
+((!wrong))
