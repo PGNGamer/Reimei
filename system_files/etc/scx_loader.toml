@@ -2,8 +2,8 @@
 #
 # The scheduler decides which program gets the processor next. Bazzite's kernel
 # can swap in a different one while running (sched_ext) and ships several, but
-# leaves them switched off on desktops. Reimei starts scx_lavd, the scheduler
-# written for the Steam Deck: it gives the processor first to whatever has to
+# leaves them switched off on desktops. Reimei starts scx_lavd, a scheduler
+# written with the Steam Deck in mind: it gives the processor first to whatever has to
 # answer quickly (the game, its sound, the desktop) and makes downloads and
 # other background work wait.
 #
