@@ -15,22 +15,16 @@ on:
 
 jobs:
   probe:
-    name: Probe
+    name: Probe ${{ matrix.mode }}
     runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [facts, nvidia, nvidia-580xx]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Runner facts
-        run: |
-          df -h / /mnt 2>/dev/null || true
-          free -g
-          nproc
-          ls -l /dev/kvm || true
-          podman --version
-          id
       - name: Probe
         run: |
           sudo podman pull -q quay.io/fedora/fedora-kinoite:45
-          sudo podman inspect quay.io/fedora/fedora-kinoite:45 --format '{{ json .Labels }}' | jq .
-          sudo podman images
-          sudo podman run --rm --network=host -v "${PWD}/tests/probe.sh:/probe.sh:ro" quay.io/fedora/fedora-kinoite:45 bash /probe.sh
+          sudo podman run --rm --network=host -v "${PWD}/tests/probe.sh:/probe.sh:ro" quay.io/fedora/fedora-kinoite:45 bash /probe.sh "${{ matrix.mode }}"
