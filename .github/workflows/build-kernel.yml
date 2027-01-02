@@ -120,9 +120,47 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+  # Separate from the compile, so the signing key is only ever in a job that runs
+  # kernel/sign-kernel.sh and nothing else. Pull requests never get the key.
+  sign:
+    name: Sign the kernel
+    needs: kernel
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Get the kernel packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: reimei-kernel
+          path: kernel/out
+
+      - name: Install the signing tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends sbsigntool rpm2cpio cpio openssl
+
+      # Without the secret the kernel is published with no signature, and PCs
+      # need Secure Boot off (docs/kernel.md)
+      - name: Sign
+        env:
+          KERNEL_SIGNING_KEY: ${{ github.event_name != 'pull_request' && secrets.REIMEI_SECURE_BOOT_KEY || '' }}
+        run: kernel/sign-kernel.sh kernel/out kernel/signed kernel/secure-boot/reimei.pem
+
+      - name: Hand the signed kernel to the next jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reimei-kernel-signed
+          path: kernel/signed
+          retention-days: 7
+
   boot-test:
     name: Start it in a virtual PC
-    needs: kernel
+    needs: [kernel, sign]
     runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
@@ -149,6 +187,31 @@ jobs:
             sleep $((attempt * 20))
           done
           exit 1
+
+      - name: Get the signed kernel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: reimei-kernel-signed
+          path: kernel/signed
+
+      # When the kernel has no signature (no key yet, or a pull request), it is
+      # signed here with a key made for this run alone, so that starting with
+      # Secure Boot on is tested every time. That copy is never published.
+      - name: Certificate for the Secure Boot test
+        run: |
+          set -euo pipefail
+          cert="${RUNNER_TEMP}/secure-boot.pem"
+          if [[ "$(cat kernel/signed/signer)" == none ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends sbsigntool rpm2cpio cpio openssl
+            openssl req -new -x509 -newkey rsa:2048 -nodes -sha256 -days 2 -subj "/CN=Reimei throwaway test key/" \
+                -keyout "${RUNNER_TEMP}/throwaway.key" -out "${cert}" 2>/dev/null
+            KERNEL_SIGNING_KEY="$(cat "${RUNNER_TEMP}/throwaway.key")" \
+                kernel/sign-kernel.sh kernel/out kernel/signed "${cert}"
+          else
+            openssl x509 -inform der -in kernel/signed/certificate.der -out "${cert}"
+          fi
+          echo "SECURE_BOOT_CERT=${cert}" >> "${GITHUB_ENV}"
 
       # Plain Fedora with Reimei's kernel, put in by the script the image build uses
       - name: Build the test image
@@ -190,11 +253,13 @@ jobs:
           exit 1
 
       - name: Build NVIDIA's driver against Reimei's kernel
-        run: sudo podman build --file kernel/test/Containerfile --target nvidia .
+        run: |
+          mkdir -p kernel/signed   # not needed for this check
+          sudo podman build --file kernel/test/Containerfile --target nvidia .
 
   publish:
     name: Publish the packages
-    needs: [kernel, boot-test, nvidia]
+    needs: [kernel, sign, boot-test, nvidia]
     if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-26.04
     permissions:
@@ -207,7 +272,14 @@ jobs:
           name: reimei-kernel
           path: out
 
-      # An image that holds nothing but the packages, in /rpms. The image build
+      - name: Get the signed kernel
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: reimei-kernel-signed
+          path: signed
+
+      # An image that holds nothing but the packages, in /rpms, and
+      # the kernel file with Reimei's signature (or none), in /signed. The image build
       # copies them from there (KERNEL_IMAGE in the Containerfile).
       - name: Pack and push
         env:
@@ -216,7 +288,7 @@ jobs:
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/reimei-kernel"
-          printf 'FROM scratch\nCOPY out/*.rpm /rpms/\nCOPY out/info out/config /\n' > Containerfile.kernel
+          printf 'FROM scratch\nCOPY out/*.rpm /rpms/\nCOPY signed /signed\nCOPY out/info out/config /\n' > Containerfile.kernel
           podman build --file Containerfile.kernel \
               --label "org.opencontainers.image.title=reimei-kernel" \
               --label "org.opencontainers.image.description=Reimei's kernel packages (Fedora's kernel source with the BORE scheduler)" \
