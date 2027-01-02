@@ -561,8 +561,8 @@ windows_files() {
         return 0
     fi
     echo "::group::Make files as they come from a Windows PC"
-    sudo apt-get install -y -qq --no-install-recommends wixl genisoimage >/dev/null || :
-    for tool in wixl genisoimage; do
+    sudo apt-get install -y -qq --no-install-recommends wixl genisoimage gcc-mingw-w64-i686 >/dev/null || :
+    for tool in wixl genisoimage i686-w64-mingw32-gcc; do
         command -v "${tool}" >/dev/null || missing+=("${tool}")
     done
     if ((${#missing[@]})); then
@@ -574,6 +574,9 @@ windows_files() {
     rm -rf "${files}"
     python3 "${HERE}/windows-files.py" "${files}"
     cp "${WORK}/hello.exe" "${WORK}/tested.exe"
+    # Older programs and most installers are 32-bit
+    mkdir -p "${files}/32-bit"
+    i686-w64-mingw32-gcc -O1 -w -o "${files}/32-bit/old program.exe" "${WORK}/hello.c"
     # An installer that puts one program in Program Files and in the Start Menu
     cat > "${WORK}/installer.wxs" <<'WXS'
 <?xml version="1.0"?>

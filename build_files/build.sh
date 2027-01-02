@@ -92,6 +92,13 @@ mkdir -p /usr/share/steam/compatibilitytools.d
 GE_DIR="$(tar -tf "/tmp/${GE_FILE}" | awk -F/ 'NR == 1 { name = $1 } END { print name }')"
 tar -xf "/tmp/${GE_FILE}" --no-same-owner -C /usr/share/steam/compatibilitytools.d
 test -x "/usr/share/steam/compatibilitytools.d/${GE_DIR}/proton"
+# Its winetricks (which installs the Visual C++ runtime and fonts) forgets that it
+# was asked to run 32-bit programs inside 64-bit Wine, and then stops at the first
+# one: Steam's runtime 4 has hardly any 32-bit libraries. See reimei-run-exe.
+WINETRICKS="/usr/share/steam/compatibilitytools.d/${GE_DIR}/protonfixes/winetricks"
+sed -i 's/^    unset WINEARCH$/    [ "${WINEARCH}" = wow64 ] || unset WINEARCH/' "${WINETRICKS}"
+grep -F '[ "${WINEARCH}" = wow64 ] || unset WINEARCH' "${WINETRICKS}"
+bash -n "${WINETRICKS}"
 rm -f "/tmp/${GE_FILE}" "/tmp/${GE_SUM:-none}"
 
 ### 3. Files from Windows ####################################################

@@ -25,6 +25,9 @@ if [[ -n "${proton}" ]]; then
     export PROTONPATH="${proton}"
 fi
 export GAMEID="${GAMEID:-umu-default}"
+# 32-bit Windows programs (most installers) run inside 64-bit Wine. Proton's own
+# way needs 32-bit Linux libraries, and Steam's runtime 4 leaves most of them out.
+export PROTON_USE_WOW64="${PROTON_USE_WOW64:-1}"
 export WINEPREFIX="${WINEPREFIX:-${HOME}/Games/reimei-windows}"
 
 notify() {
@@ -53,6 +56,18 @@ explain() {
 # Drive Z: is the Linux file system.
 windows_path() {
     printf 'Z:%s' "${1//\//\\}"
+}
+
+# Starts one of Windows' own programs (msiexec, regedit ...). By its full path:
+# given only a name, Proton 11 takes another way to start it, which ends at once
+# without a message.
+windows_tool() {
+    local name="$1" folder=windows/system32
+    shift
+    case "${name}" in
+        regedit | hh) folder=windows ;;
+    esac
+    umu-run "${WINEPREFIX}/drive_c/${folder}/${name}.exe" "$@"
 }
 
 # One-time setup of the shared Windows environment: the Visual C++ runtime and
@@ -162,7 +177,7 @@ start_program() {
             ;;
         console)
             if [[ ! -t 0 && ! -t 1 ]]; then
-                umu-run wineconsole "$(windows_path "${file}")" "$@"
+                windows_tool wineconsole "$(windows_path "${file}")" "$@"
                 return
             fi
             ;;
@@ -177,7 +192,7 @@ add_registry_file() {
         kdialog --title "Add to the Windows registry" --warningcontinuecancel \
             "${file##*/} changes settings of the Windows programs on this PC. Only continue if you trust where it came from." || return 0
     fi
-    if umu-run regedit /S "$(windows_path "${file}")"; then
+    if windows_tool regedit /S "$(windows_path "${file}")"; then
         notify "Added to the Windows registry" "${file##*/}"
     else
         explain "Could not add it to the Windows registry" "${file##*/} could not be read."
@@ -247,16 +262,16 @@ run_file() {
     prepare
     local rc=0
     case "${file,,}" in
-        *.msi) umu-run msiexec /i "$(windows_path "${file}")" "$@" || rc=$? ;;
-        *.msp) umu-run msiexec /p "$(windows_path "${file}")" "$@" || rc=$? ;;
+        *.msi) windows_tool msiexec /i "$(windows_path "${file}")" "$@" || rc=$? ;;
+        *.msp) windows_tool msiexec /p "$(windows_path "${file}")" "$@" || rc=$? ;;
         # A text window for the script, which closes when it ends, as on Windows
-        *.bat | *.cmd) umu-run wineconsole "$(windows_path "${file}")" "$@" || rc=$? ;;
+        *.bat | *.cmd) windows_tool wineconsole "$(windows_path "${file}")" "$@" || rc=$? ;;
         *.reg) add_registry_file "${file}" || rc=$? ;;
-        *.vbs | *.vbe | *.wsf) umu-run wscript "$(windows_path "${file}")" "$@" || rc=$? ;;
-        *.hta) umu-run mshta "$(windows_path "${file}")" "$@" || rc=$? ;;
-        *.chm) umu-run hh "$(windows_path "${file}")" || rc=$? ;;
-        *.hlp) umu-run winhlp32 "$(windows_path "${file}")" || rc=$? ;;
-        *.cpl) umu-run control "$(windows_path "${file}")" || rc=$? ;;
+        *.vbs | *.vbe | *.wsf) windows_tool wscript "$(windows_path "${file}")" "$@" || rc=$? ;;
+        *.hta) windows_tool mshta "$(windows_path "${file}")" "$@" || rc=$? ;;
+        *.chm) windows_tool hh "$(windows_path "${file}")" || rc=$? ;;
+        *.hlp) windows_tool winhlp32 "$(windows_path "${file}")" || rc=$? ;;
+        *.cpl) windows_tool control "$(windows_path "${file}")" || rc=$? ;;
         *.lnk) run_shortcut "${file}" || rc=$? ;;
         # A screen saver; without /S it would only show its settings
         *.scr) start_program "${file}" "${@:-/S}" || rc=$? ;;
@@ -288,7 +303,7 @@ run_shortcut() {
         esac
     elif [[ "$(realpath -- "${lnk}")" == "$(realpath -- "${WINEPREFIX}")"/* ]]; then
         # The shortcut could not be read here, so let Windows open it itself
-        umu-run start /unix "${lnk}"
+        windows_tool start /unix "${lnk}"
     else
         wanted="$("${SHORTCUTS}" target "${lnk}" 2>/dev/null)"
         explain "The shortcut leads nowhere" "${lnk##*/} points to ${wanted:-something} on the PC it was made on, and that is not on this PC."
@@ -317,11 +332,11 @@ case "${1:-}" in
         ;;
     --settings)
         prepare
-        umu-run winecfg
+        windows_tool winecfg
         ;;
     --remove)
         prepare
-        umu-run uninstaller
+        windows_tool uninstaller
         sync_menu
         ;;
     --prepare)
