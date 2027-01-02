@@ -12,8 +12,10 @@
 #       document and an app, then lets the PC update itself to IMAGE exactly as
 #       an installed PC does (same update address, new content), restarts, and
 #       checks that the account, the files and the app are still there and that
-#       the new system runs. This is how a PC installed from the earlier,
-#       Bazzite-based Reimei is proven to survive the move to Reimei's own base.
+#       the new system runs. OLD may be the version published now, or one of the
+#       earlier, Bazzite-based ones (the last is 20270102-71d9d8e): that is how a
+#       PC that was off for a while is proven to survive the move to Reimei's own
+#       base.
 #
 #   tests/image-test.sh --iso INSTALLER.iso
 #       The installer. Starts the ISO as a person would, goes through Reimei's
@@ -360,22 +362,33 @@ checks() {
 create_account_and_sign_in() {
     vm bash -s <<VM
 set -u
+# When Reimei's first-start screens did not appear in time, KDE's own take over
+# and sign in to an account of their own. That must not win over the test's.
+no_setup_sign_in() {
+    grep -rlE '^User=plasma-setup' /etc/plasmalogin.conf /etc/plasmalogin.conf.d /etc/sddm.conf /etc/sddm.conf.d /run/plasmalogin.conf.d /run/sddm.conf.d 2>/dev/null |
+        while read -r file; do echo "KDE's first-start setup had taken over (\${file})"; rm -f "\${file}"; done
+}
 id ${TEST_USER} >/dev/null 2>&1 || useradd --create-home --groups wheel --comment "Test Person" --shell /bin/bash ${TEST_USER}
 echo '${TEST_USER}:reimei-test' | chpasswd
 mkdir -p /etc/plasmalogin.conf.d /etc/sddm.conf.d
 printf '[Autologin]\nUser=${TEST_USER}\nSession=plasma.desktop\nRelogin=false\n' > /etc/plasmalogin.conf.d/90-image-test.conf
 cp /etc/plasmalogin.conf.d/90-image-test.conf /etc/sddm.conf.d/90-image-test.conf
 touch /etc/reimei-first-start-done /etc/plasma-setup-done
-if systemctl is-active --quiet display-manager.service; then
-    systemctl --no-block restart display-manager.service
-else
+if ! systemctl is-active --quiet display-manager.service; then
     systemctl kill reimei-first-start.service plasma-setup.service 2>/dev/null
     for _ in \$(seq 1 15); do
         sleep 2
-        systemctl is-active --quiet display-manager.service && exit 0
+        systemctl is-active --quiet display-manager.service && break
     done
-    systemctl --no-block start display-manager.service
+    taken="\$(no_setup_sign_in)"
+    if [[ -z "\${taken}" ]]; then
+        systemctl --no-block start display-manager.service
+        exit 0
+    fi
+    echo "\${taken}"
 fi
+no_setup_sign_in
+systemctl --no-block restart display-manager.service
 VM
 }
 
@@ -645,11 +658,19 @@ start=2048, type=linux, name=Games' | /usr/sbin/sfdisk --quiet "${file}"
 
 moved_pc() {
     # As the Reimei installer leaves it: following the public update address
-    local had_it=0
+    local had_it=0 own_base=0 no_apps=nokaze-first-boot-apps.service
     sudo podman image exists "${FROM}" && had_it=1
+    fetch_image "${FROM}"
+    # A PC that already has a Reimei on its own base, or one from before that
+    if sudo podman run --rm --network none --entrypoint test "${FROM}" -e /usr/libexec/reimei-migrate; then
+        own_base=1 no_apps=reimei-first-boot-apps.service
+        echo "The PC starts from a Reimei on its own base"
+    else
+        echo "The PC starts from an earlier Reimei, built on Bazzite"
+    fi
     install_like_the_installer "${FROM}" --target-imgref "${UPDATE_ADDRESS}" \
         --karg systemd.mask=bazzite-flatpak-manager.service \
-        --karg systemd.mask=nokaze-first-boot-apps.service \
+        --karg "systemd.mask=${no_apps}" \
         "${NO_CARD[@]}"
     # It is on the virtual drive now; the copy on this machine only takes room
     ((had_it)) || sudo podman rmi "${FROM}" >/dev/null 2>&1 || :
@@ -677,6 +698,7 @@ home="\$(getent passwd ${TEST_USER} | cut -d: -f6)"
 install -d -o ${TEST_USER} -g ${TEST_USER} "\${home}/Documents"
 printf 'written before the update' > "\${home}/Documents/kept.txt"
 chown ${TEST_USER}: "\${home}/Documents/kept.txt"
+((${own_base})) && touch /var/lib/reimei-test-own-base
 # a Windows program from when Reimei's own files still began with "nokaze"
 install -d -o ${TEST_USER} -g ${TEST_USER} "\${home}/Games" "\${home}/Games/nokaze-windows" "\${home}/Games/nokaze-windows/drive_c"
 printf 'a Windows program' > "\${home}/Games/nokaze-windows/drive_c/kept.txt"
@@ -685,8 +707,10 @@ chown ${TEST_USER}: "\${home}/Games/nokaze-windows/drive_c/kept.txt"
 install -d -o ${TEST_USER} -g ${TEST_USER} "\${home}/.local/share/lutris"
 printf 'the list of games' > "\${home}/.local/share/lutris/kept.txt"
 chown ${TEST_USER}: "\${home}/.local/share/lutris/kept.txt"
-mkdir -p /var/lib/nokaze
-echo "finished: before the update" > /var/lib/nokaze/first-boot-apps.done
+past=/var/lib/nokaze
+((${own_base})) && past=/var/lib/reimei
+mkdir -p "\${past}"
+echo "finished: before the update" > "\${past}/first-boot-apps.done"
 echo "Steam at sign-in: \$(grep -m 1 '^Exec=' "\${home}/.config/autostart/steam.desktop" 2>/dev/null || echo not set)"
 # where the second drive with games on it is
 findmnt --noheadings --output TARGET /dev/nvme0n1p1 | head -n 1 | tee /var/lib/reimei-test-drive

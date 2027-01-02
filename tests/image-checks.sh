@@ -180,8 +180,10 @@ moved_checks() {
     line="$(bootc status --format=json 2>/dev/null | jq -r '.status.rollback.image.version // empty' 2>/dev/null)"
     if [[ -n "${line}" ]]; then ok "the earlier system is kept as the way back (version ${line})"; else bad "no earlier system to go back to"; fi
     is "PC name" "$(hostname)" "$(cat /var/lib/reimei-test-hostname 2>/dev/null)"
-    # Lutris was part of the earlier system and now comes from Flathub
-    if [[ -e /var/lib/reimei-test-app ]]; then
+    # Lutris was part of the Bazzite-based system and now comes from Flathub. On a PC
+    # that started on Reimei's own base it is one of the first-start apps, which this
+    # test leaves out.
+    if [[ -e /var/lib/reimei-test-app && ! -e /var/lib/reimei-test-own-base ]]; then
         for _ in $(seq 1 90); do
             flatpak info --system net.lutris.Lutris >/dev/null 2>&1 && break
             sleep 10
