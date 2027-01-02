@@ -4,7 +4,7 @@
         "Authors": [{"Name": "Kuraboshi"}],
         "Category": "Application Launchers",
         "Description": "Search, pinned apps, every app and the power buttons, under the sky of the moment",
-        "Icon": "reimei-logo",
+        "Icon": "reimei-start",
         "Id": "org.reimei.start",
         "License": "Apache-2.0",
         "Name": "Reimei Start"

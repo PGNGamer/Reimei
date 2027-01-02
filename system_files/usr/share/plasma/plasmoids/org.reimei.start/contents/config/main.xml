@@ -4,7 +4,7 @@
   <group name="General">
     <entry name="icon" type="String">
       <label>Picture on the button</label>
-      <default>reimei-logo</default>
+      <default>reimei-start</default>
     </entry>
     <entry name="pinned" type="StringList">
       <label>Apps pinned for a new user, in order; ones that are not installed are left out</label>

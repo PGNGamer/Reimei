@@ -9,7 +9,8 @@ small mark, used where the kanji would be too small to read, has a plain sun.
 
 Writes branding/reimei-logo.svg (full) and branding/reimei-mark.svg (small mark),
 their PNG copies branding/logo.png and branding/mark.png (read by make-branding.py),
-and branding/logo-paths.json (read by make-setup-page.py).
+and branding/logo-paths.json (read by make-setup-page.py). The Start button's icon
+(reimei-start) is the small mark in a square, sharp at every size.
 The kanji outlines come from Noto Sans CJK JP Bold (SIL Open Font License).
 Needs Python 3 with fonttools and cairosvg, and that font installed (or its path in NOTO_CJK).
 """
@@ -69,8 +70,8 @@ def kanji_path(box):
     return pen.getCommands()
 
 
-def svg(path, comment):
-    x, y, w, h = VIEWBOX
+def svg(path, comment, box=None):
+    x, y, w, h = box or VIEWBOX
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" width="{w * 2}" height="{h * 2}">
   <!-- {comment} -->
   <defs>
@@ -88,6 +89,10 @@ if __name__ == "__main__":
     mark = HALO + SUN + HORIZON
     (ROOT / "branding/reimei-logo.svg").write_text(svg(full, "Reimei (黎明, daybreak): the kanji under a halo rising over the horizon"), encoding="utf-8")
     (ROOT / "branding/reimei-mark.svg").write_text(svg(mark, "Reimei small mark: a sun and its halo rising over the horizon"), encoding="utf-8")
+    x, y, w, h = VIEWBOX
+    side = w + 24
+    (ROOT / "system_files/usr/share/icons/hicolor/scalable/apps/reimei-start.svg").write_text(
+        svg(mark, "Start button: the Reimei small mark", (x - 12, y - (side - h) // 2, side, side)), encoding="utf-8")
     (ROOT / "branding/logo-paths.json").write_text(json.dumps({"viewBox": " ".join(map(str, VIEWBOX)), "full": full, "mark": mark}, indent=1) + "\n")
     for name, png in (("reimei-logo.svg", "logo.png"), ("reimei-mark.svg", "mark.png")):
         cairosvg.svg2png(url=str(ROOT / "branding" / name), write_to=str(ROOT / "branding" / png), output_width=VIEWBOX[2] * 4)

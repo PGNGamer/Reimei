@@ -241,8 +241,11 @@ def end_tasks(items, force, proc="/proc", kill=os.kill):
 def name_window(window, entry):
     """Say which app-menu entry the window belongs to, so that the desktop shows its icon.
 
-    GTK gives the desktop the program's D-Bus name, and no entry is called that."""
+    GTK gives the desktop the program's D-Bus name, and no entry is called that.
+    Also keep the text at its normal size on a sharp screen: KDE writes a doubled size
+    for older programs, and Wayland already enlarges the whole window."""
     import gi
+    from gi.repository import Gtk
     window.realize()
     try:
         gi.require_version("GdkWayland", "4.0")
@@ -252,6 +255,7 @@ def name_window(window, entry):
     surface = window.get_surface()
     if isinstance(surface, GdkWayland.WaylandToplevel):
         surface.set_application_id(entry)
+        Gtk.Settings.get_default().props.gtk_xft_dpi = 96 * 1024
 
 
 def main(argv):
