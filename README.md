@@ -47,6 +47,24 @@ What to expect: many ordinary Windows programs and older software run. Some do n
 
 Programs run this way can read and write the files in your home folder, like any other program you start. Only run installers you trust.
 
+## Files
+
+Reimei has its own file manager, **Files**. It is what opens when you click a folder, and it is pinned to the taskbar.
+
+- **Places and drives** are down the left: your folders, the Trash, and every drive with how full it is. A USB stick shows up when you plug it in; the button beside it ejects it so it is safe to unplug.
+- **Copy, move, rename and delete** work with the mouse (right-click, or drag onto a folder) and with the usual keys: Ctrl+C, Ctrl+X, Ctrl+V, F2, Delete. Delete moves things to the Trash; Shift+Delete removes them for good after asking.
+- **Search** filters the folder as you type. Press Enter to search the folders inside it too.
+- **Double-click opens** a file with its app. A `.exe` or `.msi` starts the Windows support described above. Zip and tar archives have **Unpack here** in the right-click menu.
+- "Show in folder" in Firefox, Steam and other apps opens Files.
+
+| What | File |
+| --- | --- |
+| The window, and everything that touches your files | `system_files/usr/bin/reimei-files` |
+| What you see | `system_files/usr/share/reimei/files/index.html` (open it in a browser to see the design with example files) |
+| Checks for copy, move, Trash, archives and drives | `python3 tools/test-reimei-files.py` |
+
+Not in this first version: dragging files between Files and other apps, tabs, network folders, and unlocking encrypted drives. KDE's Dolphin is still installed and in the app menu for those.
+
 ## The Reimei look
 
 | Part | What it is | File |
