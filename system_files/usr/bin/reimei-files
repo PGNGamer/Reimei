@@ -677,9 +677,6 @@ def places():
         path = folders.get(key) or os.path.join(home(), label)
         if os.path.isdir(path) and os.path.realpath(path) != os.path.realpath(home()):
             found.append([os.path.basename(path.rstrip("/")) or label, path, icon])
-    games = os.path.join(home(), "Games")
-    if os.path.isdir(games):
-        found.append(["Games", games, "games"])
     return found
 
 
