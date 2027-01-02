@@ -60,10 +60,10 @@ echo "Image test in ${WORK}: ${FROM:+from ${FROM} to }${IMAGE}"
 
 ### Tools ######################################################################
 
-if ! command -v qemu-system-x86_64 >/dev/null || [[ ! -x /usr/sbin/sfdisk ]] || ! command -v pnmtojpeg >/dev/null || ! ls /usr/share/OVMF/OVMF_CODE*.fd >/dev/null 2>&1; then
+if ! command -v qemu-system-x86_64 >/dev/null || [[ ! -x /usr/sbin/sfdisk ]] || ! command -v mkfs.btrfs >/dev/null || ! command -v mkfs.vfat >/dev/null || ! command -v pnmtojpeg >/dev/null || ! ls /usr/share/OVMF/OVMF_CODE*.fd >/dev/null 2>&1; then
     echo "::group::Install QEMU, the UEFI firmware and the picture tools"
     sudo apt-get update -qq
-    sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf netpbm fdisk >/dev/null
+    sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf netpbm fdisk btrfs-progs dosfstools >/dev/null
     echo "::endgroup::"
 fi
 # The first of the given files that exists
@@ -147,18 +147,23 @@ screenshot() {
     rm -f "${ppm}"
 }
 
+# The image has to be in the administrator's store for the installation
+fetch_image() {
+    local image="$1"
+    sudo podman image exists "${image}" && return 0
+    echo "::group::Fetch ${image}"
+    if podman image exists "${image}" 2>/dev/null; then
+        podman save "${image}" | sudo podman load
+    else
+        sudo podman pull "${image}"
+    fi
+    echo "::endgroup::"
+}
+
 install_to_drive() {
     local image="$1"
     shift
-    if ! sudo podman image exists "${image}"; then
-        echo "::group::Fetch ${image}"
-        if podman image exists "${image}" 2>/dev/null; then
-            podman save "${image}" | sudo podman load
-        else
-            sudo podman pull "${image}"
-        fi
-        echo "::endgroup::"
-    fi
+    fetch_image "${image}"
     echo "::group::Install ${image} onto the virtual drive"
     sudo rm -f "${DISK}"
     truncate -s 64G "${DISK}"
@@ -182,6 +187,76 @@ install_to_drive() {
         "$@" \
         /output/disk.raw
     echo "::endgroup::"
+}
+
+# A PC that is already in use: the drive is laid out the way the installer does it,
+# with /boot as a partition of its own and the home folders in their own subvolume.
+# (install_to_drive keeps /boot on the system partition. No installed PC looks like
+# that, and there ostree can lose /boot while the PC shuts down, before it has put a
+# downloaded update in place.)
+install_like_the_installer() {
+    local image="$1" loop target="${WORK}/target" root boot efi fstab status=0
+    shift
+    fetch_image "${image}"
+    echo "::group::Install ${image} onto the virtual drive, laid out as the installer does it"
+    sudo rm -f "${DISK}"
+    truncate -s 64G "${DISK}"
+    cp -f "${WORK}/key.pub" "${WORK}/authorized_keys"
+    /usr/sbin/sfdisk --quiet "${DISK}" <<'LAYOUT'
+label: gpt
+size=1MiB, type=21686148-6449-6E6F-744E-656564454649
+size=600MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+size=2GiB, type=BC13C2FF-59E6-4262-A352-B275FD6F7172
+type=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709
+LAYOUT
+    loop="$(sudo losetup --find --show --partscan "${DISK}")"
+    sudo udevadm settle || :
+    sudo mkfs.vfat -F 32 "${loop}p2" >/dev/null
+    sudo mkfs.ext4 -q "${loop}p3"
+    sudo mkfs.btrfs -q "${loop}p4"
+    sudo mkdir -p "${target}"
+    sudo mount "${loop}p4" "${target}"
+    sudo btrfs -q subvolume create "${target}/root"
+    sudo btrfs -q subvolume create "${target}/home"
+    sudo python3 -c 'import os, sys; os.setxattr(sys.argv[1], "security.selinux", b"system_u:object_r:home_root_t:s0\0")' "${target}/home"
+    sudo umount "${target}"
+    sudo mount -o subvol=root,compress=zstd:1 "${loop}p4" "${target}"
+    sudo mkdir "${target}/boot"
+    sudo mount "${loop}p3" "${target}/boot"
+    sudo mkdir "${target}/boot/efi"
+    sudo mount "${loop}p2" "${target}/boot/efi"
+    sudo podman run --rm --privileged --pid=host \
+        --security-opt label=type:unconfined_t \
+        -v /dev:/dev \
+        -v /var/lib/containers:/var/lib/containers \
+        -v "${WORK}:/output" \
+        -v "${target}:/target" \
+        "${image}" \
+        bootc install to-filesystem --generic-image --skip-finalize \
+        --root-ssh-authorized-keys /output/authorized_keys \
+        --karg console=ttyS0,115200 \
+        --karg systemd.show_status=true \
+        --karg systemd.wants=sshd.service \
+        --karg systemd.mask=reimei-first-boot-apps.service \
+        "$@" \
+        /target || status=$?
+    if ((status == 0)); then
+        # The list of partitions as the installer writes it
+        root="UUID=$(sudo blkid -s UUID -o value "${loop}p4")"
+        boot="UUID=$(sudo blkid -s UUID -o value "${loop}p3")"
+        efi="UUID=$(sudo blkid -s UUID -o value "${loop}p2")"
+        fstab="$(sudo find "${target}/ostree/deploy" -path '*/deploy/*.0/etc/fstab' -print -quit)"
+        sudo tee "${fstab:?no list of partitions in the installed system}" <<FSTAB
+${root} / btrfs subvol=root,compress=zstd:1 0 0
+${boot} /boot ext4 defaults 1 2
+${efi} /boot/efi vfat umask=0077,shortname=winnt 0 2
+${root} /var/home btrfs subvol=home,compress=zstd:1 0 0
+FSTAB
+    fi
+    sudo umount --recursive "${target}"
+    sudo losetup --detach "${loop}"
+    echo "::endgroup::"
+    return "${status}"
 }
 
 # Extra arguments are passed on to QEMU (an installer disc, for example)
@@ -488,7 +563,7 @@ moved_pc() {
     # As the Reimei installer leaves it: following the public update address
     local had_it=0
     sudo podman image exists "${FROM}" && had_it=1
-    install_to_drive "${FROM}" --target-imgref "${UPDATE_ADDRESS}" \
+    install_like_the_installer "${FROM}" --target-imgref "${UPDATE_ADDRESS}" \
         --karg systemd.mask=bazzite-flatpak-manager.service \
         --karg systemd.mask=nokaze-first-boot-apps.service \
         "${NO_CARD[@]}"
@@ -502,7 +577,7 @@ moved_pc() {
     screenshot "1-before-first-start"
 
     echo "::group::The PC before the update"
-    vm 'cat /usr/lib/os-release; echo; bootc status; echo; uname -r; echo; ls /etc/bazzite 2>/dev/null; cat /proc/cmdline' 2>&1 | cut -c1-220 || :
+    vm 'cat /usr/lib/os-release; echo; bootc status; echo; uname -r; echo; ls /etc/bazzite 2>/dev/null; cat /proc/cmdline; lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS' 2>&1 | cut -c1-220 || :
     echo "::endgroup::"
 
     create_account_and_sign_in
@@ -714,7 +789,7 @@ iso_pc() {
         failed=1
     fi
     echo "::group::The installed PC"
-    vm 'bootc status; echo; cat /proc/cmdline; echo; lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS' 2>&1 | cut -c1-220 || :
+    vm 'bootc status; echo; cat /proc/cmdline; echo; lsblk -o NAME,SIZE,FSTYPE,PARTTYPENAME,MOUNTPOINTS; cat /etc/fstab' 2>&1 | cut -c1-220 || :
     echo "::endgroup::"
     first_start_to_desktop
 }
