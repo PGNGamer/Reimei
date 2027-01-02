@@ -1,0 +1,16 @@
+manifest: 12 files, 10 parts, 10333457 bytes
+download: ok
+download again after a cut-off part: ok
+damaged part replaced: ok
+usb drives seen (must not include the test disk): 
+all candidate disks: 2=File Backed Virtual,1=NVMe
+prepared: E:\
+copied: ok
+ROOT=E:\
+graphics here: Microsoft Hyper-V Video -> amd-intel
+pick NVIDIA GeForce GTX 960M -> nvidia-legacy ok
+pick Intel(R) HD Graphics 530 -> amd-intel ok
+pick NVIDIA GeForce RTX 5080 -> nvidia ok
+pick NVIDIA GeForce GTX 1660 Ti -> nvidia ok
+pick NVIDIA GeForce GTX 1060 6GB -> nvidia-legacy ok
+pick AMD Radeon RX 550 -> amd-intel ok
