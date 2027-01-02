@@ -1,0 +1,47 @@
+#!/usr/bin/bash
+# Reimei's own file names used to begin with "nokaze", an earlier company name.
+# On a PC from that time, this moves one user's files to the names used now:
+# the Windows programs, their app-menu entries, the setup marker and the
+# "open with" choices. It runs just before the desktop starts
+# (/etc/xdg/plasma-workspace/env/reimei-rename.sh) and does nothing once moved.
+
+set -u
+
+config="${XDG_CONFIG_HOME:-${HOME}/.config}"
+data="${XDG_DATA_HOME:-${HOME}/.local/share}"
+shopt -s nullglob
+
+# Setup was already done, so its window does not come back
+if [[ -f "${config}/nokaze/setup-done" ]]; then
+    mkdir -p "${config}/reimei"
+    mv -f "${config}/nokaze/setup-done" "${config}/reimei/setup-done"
+    rmdir --ignore-fail-on-non-empty "${config}/nokaze"
+fi
+
+# "Open with" choices and taskbar pins that name one of Reimei's menu entries
+for file in "${config}/mimeapps.list" "${data}/applications/mimeapps.list" \
+    "${config}/plasma-org.kde.plasma.desktop-appletsrc"; do
+    if grep -qs 'nokaze-' "${file}"; then
+        sed -i --follow-symlinks -E 's/\bnokaze-(run-exe|setup|windows-(install|remove|settings))\.desktop/reimei-\1.desktop/g' "${file}"
+    fi
+done
+
+# The folder with the Windows programs. If both exist, neither is touched.
+from="${HOME}/Games/nokaze-windows"
+to="${HOME}/Games/reimei-windows"
+if [[ -d "${from}" && ! -e "${to}" ]]; then
+    mv -T "${from}" "${to}" || exit 1
+fi
+if [[ -f "${to}/.nokaze-ready" ]]; then
+    mv -f "${to}/.nokaze-ready" "${to}/.reimei-ready"
+fi
+
+# Menu entries of installed Windows programs hold the old command and folder.
+# New ones are made first, so a power cut in between loses nothing.
+entries=("${data}"/applications/nokaze-win-*.desktop)
+if ((${#entries[@]})) && [[ -d "${to}" && ! -e "${from}" ]]; then
+    "$(dirname -- "$0")/reimei-windows-shortcuts" sync || exit 1
+    rm -f "${entries[@]}"
+    rm -rf "${data}/icons/nokaze-windows"
+fi
+exit 0
