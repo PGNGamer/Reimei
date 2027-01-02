@@ -103,6 +103,20 @@ for mime in \
     fi
 done
 
+# Stop the build if a double-click would not work: the tool that runs Windows
+# programs (part of Bazzite) must be there, and the desktop must answer
+# "Run Windows Program" for each kind of .exe and for .msi. x-dosexec is an
+# old MS-DOS .exe; it has no line above and is found through its parent type.
+command -v umu-run
+for mime in \
+    application/x-ms-dos-executable \
+    application/x-msdownload \
+    application/vnd.microsoft.portable-executable \
+    application/x-dosexec \
+    application/x-msi; do
+    LC_ALL=C gio mime "${mime}" | head -n 1 | tee /dev/stderr | grep -q 'nokaze-run-exe\.desktop'
+done
+
 ### 4. Name ###################################################################
 # Only the names people see are changed. ID stays "bazzite" and
 # /usr/share/ublue-os/image-info.json is left alone, because Bazzite's own
