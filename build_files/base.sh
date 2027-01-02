@@ -172,6 +172,14 @@ grep -q '^GPGKey=' /tmp/flathub.flatpakrepo
 install -Dm 0644 /tmp/flathub.flatpakrepo /etc/flatpak/remotes.d/flathub.flatpakrepo
 rm -f /tmp/flathub.flatpakrepo
 systemctl disable flatpak-add-fedora-repos.service fedora-third-party-refresh.service || :
+# KDE's welcome window with Fedora's page in it. It opens by itself at the first
+# sign-in and after each KDE update; Reimei Setup is the one welcome here. (It
+# also holds on to the package after it.)
+drop_packages plasma-welcome-fedora plasma-welcome
+if rpm -q plasma-welcome; then
+    echo "KDE's welcome window is still in the image" >&2
+    exit 1
+fi
 drop_packages fedora-flathub-remote
 
 ### F. Not Fedora's desktop ###################################################

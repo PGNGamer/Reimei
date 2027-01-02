@@ -1,0 +1,9 @@
+// GameMode raises the processor's and the graphics card's speed while a game
+// runs. By itself it allows that only to members of a "gamemode" group that
+// nobody is in. Here: whoever is signed in and sitting at the PC.
+polkit.addRule(function (action, subject) {
+    if (action.id.indexOf("com.feralinteractive.GameMode.") === 0 &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

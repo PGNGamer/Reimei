@@ -21,6 +21,7 @@ Reimei is made by **Kuraboshi**. Reimei (黎明) is Japanese for daybreak, the d
 - Full video codecs (H.264, H.265, AAC), with the graphics card doing the decoding on AMD and Intel
 - Controllers that Steam supports work without setup: wired Xbox, PlayStation, Switch Pro and most others
 - The KDE Plasma desktop, with HDR
+- A second internal drive (ext4 or btrfs, with a name) is ready from the start, at `/run/media/system/<name>`, so a game library on it is always found
 - Updates that install in the background and can be rolled back from the boot menu if one breaks something
 
 **Added by Reimei**
@@ -118,7 +119,7 @@ Each extra app shows a plain pictogram. When the PC is online, the window looks 
 
 - **The images are rebuilt every day.** The build workflow runs daily and starts from Fedora's current image, so each build carries whatever security fixes Fedora has released: kernel, graphics drivers, system libraries and the rest. Steam, the NVIDIA driver, GE-Proton, umu-launcher and Firefox are refreshed in the same build.
 - **A build is published only after it has been tried.** Each build is installed into a virtual PC and checked, and a virtual PC running the version that is published today is updated to the new one and checked again: the account, the files and the installed apps have to survive. If any of that fails, nothing is published.
-- **PCs update themselves.** Reimei's updater (`reimei-update`) runs a quarter of an hour after the PC starts and every six hours after that. It downloads the new system in the background, which takes over at the next restart, and updates the apps from Flathub. It waits while the PC is on battery or on a metered connection. Nobody has to press anything.
+- **PCs update themselves.** Reimei's updater (`reimei-update`) looks for updates a quarter of an hour after the PC starts and every six hours after that. It downloads the new system in the background, which takes over at the next restart, and updates the apps from Flathub. It waits while a laptop's battery is low or the connection is metered, and catches up soon after. Nobody has to press anything.
 - **A bad update can be undone.** The previous version stays on the PC and can be chosen from the boot menu.
 - **What it depends on.** Fixes arrive when Fedora ships them (and, for Steam, codecs and the NVIDIA driver, when RPM Fusion does). If the daily build fails, PCs simply stay on the last good version until it is fixed; GitHub emails the repository owner when a run fails. The workflow also keeps its own schedule alive, because GitHub otherwise pauses scheduled runs in a repository that has had no activity for 60 days.
 - **Older NVIDIA cards.** The `reimei-nvidia-legacy` image uses NVIDIA's long-term driver for those cards, which gets security fixes but no new features, for as long as NVIDIA supports it.
@@ -214,4 +215,4 @@ Reimei is put together from these, each taken from the project that makes it. No
 
 The Reimei colour scheme is derived from KDE's Breeze Dark (`branding/BreezeDark.colors`, LGPL-2.0-or-later). The setup page embeds the Inter typeface, and the kanji in the logo are outlines from Noto Sans CJK JP (both SIL Open Font License). The installer ISO is assembled with [build-container-installer](https://github.com/JasonN3/build-container-installer) around Fedora's installer.
 
-**Earlier versions.** Until January 2027 Reimei was built on top of Bazzite. A PC installed from that version moves to the current one with an ordinary update and keeps its accounts, files and apps; `reimei-migrate` then removes the few settings the old base left behind. The repository was first set up from Universal Blue's image-template (Apache-2.0, the licence in `LICENSE`). The build has been rewritten since, and that credit stays here because the licence asks for it.
+**Earlier versions.** Until January 2027 Reimei was built on top of Bazzite. A PC installed from that version moves to the current one with an ordinary update and keeps its accounts, files and apps; `reimei-migrate` then removes the few settings the old base left behind, and Lutris, which was part of the old base, is installed again from Flathub with its games kept. The repository was first set up from Universal Blue's image-template (Apache-2.0, the licence in `LICENSE`). The build has been rewritten since, and that credit stays here because the licence asks for it.

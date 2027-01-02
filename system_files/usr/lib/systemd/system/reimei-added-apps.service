@@ -1,0 +1,16 @@
+[Unit]
+Description=Install apps that used to be part of the system from Flathub
+Wants=network-online.target
+# reimei-migrate writes the list on a PC that had an earlier Reimei
+After=network-online.target reimei-migrate.service reimei-first-boot-apps.service
+ConditionPathExists=/var/lib/reimei/apps-to-add
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/reimei-first-boot-apps --added
+Restart=on-failure
+RestartSec=5min
+
+[Install]
+WantedBy=multi-user.target

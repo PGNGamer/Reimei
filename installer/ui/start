@@ -21,6 +21,13 @@ export XDG_RUNTIME_DIR=/run/user/0
 
 log() { echo "$(date +%T) $*" >>"${LOG}"; }
 
+# Tells the virtual PC test how far the screens got. The port exists only there
+# (tests/image-test.sh), so on a real PC this does nothing.
+report() {
+    [[ -c /dev/virtio-ports/reimei.test ]] && timeout 2 bash -c 'echo "$1" >/dev/virtio-ports/reimei.test' _ "$1" 2>/dev/null
+    return 0
+}
+
 show_screens() {
     if grep -qwE 'reimei\.standard|inst\.ks=[^ ]+|inst\.text|inst\.cmdline|inst\.rescue' /proc/cmdline; then
         log "boot options ask for the standard installer"
@@ -44,6 +51,7 @@ show_screens() {
     until [[ -e "${DISPLAY_SOCKET}" ]]; do
         if ((waited >= 300)) || ! kill -0 "${display_pid}" 2>/dev/null; then
             log "the display did not start"
+            report no-display
             kill "${display_pid}" 2>/dev/null
             return 0
         fi
@@ -60,10 +68,12 @@ show_screens() {
     until [[ -e "${READY}" ]]; do
         if ! kill -0 "${app_pid}" 2>/dev/null; then
             log "the installer screens stopped before they appeared"
+            report stopped
             break
         fi
         if ((waited >= 450)); then
             log "the installer screens did not appear in time"
+            report too-late
             kill "${app_pid}" 2>/dev/null
             break
         fi
@@ -71,12 +81,15 @@ show_screens() {
         waited=$((waited + 1))
     done
 
+    [[ -e "${READY}" ]] && report ready
+
     # While the screens are up, they can ask for the installation to start (the "go"
     # file). Anaconda then runs here without a screen of its own, and the Reimei
     # screen shows its progress from what Anaconda prints.
     while kill -0 "${app_pid}" 2>/dev/null; do
         if [[ -e "${RUN}/go" && ! -e "${RUN}/anaconda.exit" ]]; then
             log "installing; Anaconda's own screen stays hidden"
+            report installing
             anaconda --cmdline "$@" >"${RUN}/anaconda.out" 2>&1 </dev/null
             local code=$?
             log "anaconda ended with ${code}"

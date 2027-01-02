@@ -306,6 +306,13 @@ set_theme_key BackgroundEndColor 0x000000
 
 plymouth-set-default-theme reimei
 
+# Show it: "rhgb" asks for the boot screen and "quiet" keeps the start-up text
+# away. As part of the image, every PC gets these two and keeps them.
+install -d /usr/lib/bootc/kargs.d
+cat > /usr/lib/bootc/kargs.d/00-reimei.toml <<'KARGS'
+kargs = ["rhgb", "quiet"]
+KARGS
+
 ### 7. First-start setup (creates the account) ################################
 # Like Windows' first start: the first time an installed PC boots, before any
 # login, a setup wizard asks for language, keyboard, time zone and network, and
@@ -324,7 +331,7 @@ dnf5 install -y webkitgtk6.0 python3-gobject
 
 ### 9. First-boot apps ########################################################
 
-systemctl enable reimei-first-boot-apps.service
+systemctl enable reimei-first-boot-apps.service reimei-added-apps.service
 
 ### 10. One installer for every graphics card ##################################
 # The installer carries the AMD/Intel image. After the first start,
@@ -427,9 +434,9 @@ echo "::endgroup::"
 # uninstalled: other parts of the system may call them, and the programs can
 # still be started by name. Steam, the app store (Discover) and the everyday
 # KDE apps stay. KDE's System Monitor is hidden because the Reimei Task Manager
-# takes its place, and KDE's welcome and help apps because Reimei Setup does.
+# takes its place, and KDE's help app because Reimei Setup does.
 HIDE_APPS=(
-    org.kde.plasma-systemmonitor org.kde.khelpcenter org.kde.plasma-welcome
+    org.kde.plasma-systemmonitor org.kde.khelpcenter
 )
 for app in "${HIDE_APPS[@]}"; do
     entry="/usr/share/applications/${app}.desktop"
@@ -465,9 +472,6 @@ if grep -rls '^X-KDE-Shortcuts=.*Meta+Esc' /usr/share/applications /usr/share/kg
     echo "Another app still claims Meta+Esc (listed above)" >&2
     exit 1
 fi
-
-# No welcome windows other than Reimei Setup
-rm -f /etc/xdg/autostart/org.kde.plasma-welcome.desktop
 
 # No "Plasma" start-up screen between sign-in and the desktop
 kwriteconfig6 --file /etc/xdg/ksplashrc --group KSplash --key Engine none
@@ -545,6 +549,10 @@ systemctl disable bootc-fetch-apply-updates.timer rpm-ostreed-automatic.timer 2>
 # them and clears away what the earlier base left in /etc.
 
 systemctl enable reimei-migrate.service
+
+# A second internal drive with games on it is there from the start, in the same
+# place as in earlier versions
+systemctl enable reimei-mount-drives.service
 
 ### 17. Graphics driver, then the start-up image ##############################
 

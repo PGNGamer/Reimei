@@ -5,12 +5,23 @@
 # leaves a marker file and does not run again.
 #
 # Run it again by hand:  sudo /usr/libexec/reimei-first-boot-apps --force
+#
+# With --added it installs the apps named in /var/lib/reimei/apps-to-add instead
+# (reimei-added-apps.service): apps that were part of the system in an earlier
+# Reimei and come from Flathub now. reimei-migrate writes that file, and it is
+# deleted once they are all there.
 
 set -u
 
 LIST="${REIMEI_FLATPAK_LIST:-/usr/share/reimei/flatpaks.list}"
 STATE_DIR="${REIMEI_STATE_DIR:-/var/lib/reimei}"
 DONE_FILE="${STATE_DIR}/first-boot-apps.done"
+ADDED=""
+if [[ "${1:-}" == "--added" ]]; then
+    ADDED=1
+    LIST="${STATE_DIR}/apps-to-add"
+    [[ -f "${LIST}" ]] || exit 0
+fi
 
 # The marker of a PC set up while Reimei's file names still began with "nokaze"
 OLD_DIR="$(dirname "${STATE_DIR}")/nokaze"
@@ -20,7 +31,7 @@ if [[ -f "${OLD_DIR}/first-boot-apps.done" ]]; then
     rmdir --ignore-fail-on-non-empty "${OLD_DIR}"
 fi
 
-if [[ "${1:-}" != "--force" && -f "${DONE_FILE}" ]]; then
+if [[ -z "${ADDED}" && "${1:-}" != "--force" && -f "${DONE_FILE}" ]]; then
     echo "Default apps were already installed. Use --force to run again."
     exit 0
 fi
@@ -43,6 +54,15 @@ while IFS= read -r line; do
         failed+=("${app}")
     fi
 done <"${LIST}"
+
+if [[ -n "${ADDED}" ]]; then
+    if ((${#failed[@]} > 0)); then
+        echo "These apps could not be installed yet: ${failed[*]}" >&2
+        exit 1
+    fi
+    rm -f "${LIST}"
+    exit 0
+fi
 
 mkdir -p "${STATE_DIR}"
 {

@@ -5,8 +5,10 @@
 # current Reimei as an ordinary update: the system itself is replaced whole,
 # but settings that the earlier base wrote into /etc while the PC was running
 # stay behind, because an update never touches /etc files that were changed on
-# the PC. This clears those away. It removes nothing of the user's: no
-# accounts, no apps, no games, no files in home folders.
+# the PC. This clears those away, and sees to what the earlier base had and this
+# one has in another form. It removes nothing of the user's: no accounts, no
+# apps, no games, no files in home folders. (What belongs in a user's own
+# folder is done by reimei-moved-home when that user signs in.)
 #
 # On a PC installed from a current Reimei there is nothing to find, and the
 # script only leaves its marker.
@@ -56,6 +58,25 @@ while IFS= read -r link; do
 done < <(find "${ROOT}/etc/systemd/system" "${ROOT}/etc/systemd/user" -xdev -type l 2>/dev/null)
 
 mkdir -p "${STATE}"
+
+# Lutris was part of the system and is a Flathub app now. A new PC gets it with
+# the other apps at its first start; a PC that is past that gets it here
+# (reimei-added-apps.service installs what this file names).
+if [[ -e "${STATE}/first-boot-apps.done" || -e "$(dirname "${STATE}")/nokaze/first-boot-apps.done" ]]; then
+    echo "net.lutris.Lutris" > "${STATE}/apps-to-add"
+    log "Lutris will be installed from Flathub"
+fi
+
+# An account whose command-line shell is no longer in the system (fish, for
+# example) could not sign in on a text screen or over SSH. Bash always works.
+while IFS=: read -r name _ uid _ _ _ shell; do
+    ((uid >= 1000 && uid < 60000)) || continue
+    [[ -n "${shell}" && ! -e "${ROOT}${shell}" ]] || continue
+    if [[ -n "${ROOT}" ]] || usermod --shell /bin/bash "${name}"; then
+        log "${name} uses bash now; ${shell} is not in the system any more"
+    fi
+done < "${ROOT}/etc/passwd"
+
 date -Is > "${DONE}"
 log "done"
 exit 0

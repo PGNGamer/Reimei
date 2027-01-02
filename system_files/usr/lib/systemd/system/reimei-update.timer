@@ -3,8 +3,11 @@ Description=Check for Reimei updates a few times a day
 
 [Timer]
 OnBootSec=15min
-OnUnitInactiveSec=6h
-RandomizedDelaySec=20min
+# The updater itself spaces successful checks six hours apart. Asking more often
+# means that a check that had to wait (no internet, a low battery, a phone
+# hotspot) is made up for soon.
+OnUnitInactiveSec=30min
+RandomizedDelaySec=10min
 
 [Install]
 WantedBy=timers.target

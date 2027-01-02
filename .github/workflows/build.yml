@@ -90,6 +90,19 @@ jobs:
             exit 1
           fi
 
+      # "Re-run jobs" on an old run builds the old code again, and publishing that
+      # would take installed PCs back to it
+      - name: Check that a re-run is not of old code
+        if: github.event_name != 'pull_request' && github.run_attempt > 1 && (inputs.tag || 'latest') == 'latest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_REF_NAME}" --jq .sha)"
+          if [[ "${newest}" != "${GITHUB_SHA}" ]]; then
+            echo "::error::This run is of ${GITHUB_SHA::7}, and ${GITHUB_REF_NAME} has moved on to ${newest::7}. Start a new run instead of re-running this one."
+            exit 1
+          fi
+
       # GitHub switches off scheduled workflows in a repository nobody has touched for
       # 60 days. Re-enabling this workflow on every run resets that clock, so the daily
       # build (and with it the security updates) keeps going without anyone stepping in.
@@ -128,8 +141,10 @@ jobs:
           sudo podman images
           df -h /
 
-      # The rest of the checks run on the AMD/Intel image: the virtual PC has no
-      # NVIDIA card, and everything but the driver is the same in all three.
+      # The AMD/Intel image gets every check. The two NVIDIA images get the one that
+      # matters most for them, the update of a PC in use, which also starts them and
+      # signs in. The virtual PC has no NVIDIA card, so their driver is checked only
+      # when it is built.
       - name: Start it in a virtual PC (kernel check)
         if: matrix.graphics == 'amd-intel' && hashFiles('tests/boot-test.sh') != ''
         env:
@@ -152,20 +167,20 @@ jobs:
       # A PC running the image that is published right now must be able to
       # update to this one and keep its account, files and apps.
       - name: "PC in use: update from the published image, check nothing is lost"
-        if: matrix.graphics == 'amd-intel'
         env:
           IMAGE_TEST_DIR: /var/tmp/test-update
         run: |
           published="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE}:${RELEASE_TAG}"
+          export UPDATE_ADDRESS="${published}"
           tests/image-test.sh --from "${published}" "localhost/${IMAGE}:${RELEASE_TAG}"
           sudo rm -f /var/tmp/test-update/disk.raw
           sudo podman rmi "${published}" >/dev/null 2>&1 || true
 
       - name: Keep the pictures of the virtual PC's screen
-        if: always() && matrix.graphics == 'amd-intel'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: virtual-pc-screens
+          name: virtual-pc-screens-${{ matrix.image }}
           path: |
             /var/tmp/test-new/screens/*.jpg
             /var/tmp/test-update/screens/*.jpg
@@ -216,6 +231,17 @@ jobs:
             echo "tags=latest ${date} ${date}-${GITHUB_SHA::7}" >> "${GITHUB_OUTPUT}"
           else
             echo "tags=${tag}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Check that a re-run is not of old code
+        if: github.run_attempt > 1 && env.WANTED_TAG == 'latest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_REF_NAME}" --jq .sha)"
+          if [[ "${newest}" != "${GITHUB_SHA}" ]]; then
+            echo "::error::This run is of ${GITHUB_SHA::7}, and ${GITHUB_REF_NAME} has moved on to ${newest::7}. Start a new run instead of re-running this one."
+            exit 1
           fi
 
       - name: Publish all three images

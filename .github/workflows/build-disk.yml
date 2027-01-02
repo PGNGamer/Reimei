@@ -54,10 +54,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Prepare environment
+        env:
+          MAIN: refs/heads/${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
           # At most 18 characters: the tag becomes part of the disc's name, which has a limit of 32
           [[ "${IMAGE_TAG}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,17}$ ]]
+          if [[ "${IMAGE_TAG}" == latest && "${GITHUB_REF}" != "${MAIN}" ]]; then
+            echo "::error::The ISO of 'latest' goes to everyone who uses the USB Creator and is only made from the main branch. Give another tag."
+            exit 1
+          fi
           # The registry address must be lower case
           echo "IMAGE_REPO=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "${GITHUB_ENV}"
           # Fill the image name into the branding template (see the comments in that file)
@@ -104,6 +110,8 @@ jobs:
         run: |
           sudo docker image prune --all --force >/dev/null 2>&1 || true
           ls -la "${ISO}"
+          # the address a PC installed from this ISO has to follow
+          export UPDATE_ADDRESS="${IMAGE_REPO}/${IMAGE_NAME}:${IMAGE_TAG}"
           tests/image-test.sh --iso "${ISO}"
           sudo rm -f /var/tmp/test-iso/disk.raw
 

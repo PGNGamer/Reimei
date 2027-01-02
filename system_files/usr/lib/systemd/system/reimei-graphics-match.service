@@ -6,3 +6,6 @@ After=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/reimei-graphics-match
+# The same as in reimei-update.service: bootc needs this to write an image whose
+# security labels are newer than the running system's
+SELinuxContext=system_u:unconfined_r:unconfined_t:s0

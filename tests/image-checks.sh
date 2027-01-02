@@ -6,8 +6,10 @@
 #   image-checks.sh desktop USER        the signed-in desktop of USER
 #   image-checks.sh moved USER          a PC that was updated from the earlier base:
 #                                       the account, files and apps are still there
+#   image-checks.sh updater             after the updater has run: nothing was refused to it
 #   image-checks.sh windows USER EXE    USER starts the Windows program EXE the way a
 #                                       double-click does; it has to run and do its work
+#                                       (exit 3: Steam's servers could not be reached)
 #
 # Prints one line per check and exits 1 if any line says FAIL.
 
@@ -83,7 +85,13 @@ system_checks() {
 
     echo "Updates and services"
     is "updater timer" "$(systemctl is-active reimei-update.timer 2>&1)" "active"
-    is "graphics-card check timer" "$(systemctl is-active reimei-graphics-match.timer 2>&1)" "active"
+    # switched off by the test on the NVIDIA images (see NO_CARD in image-test.sh)
+    if [[ "${graphics:-amd-intel}" == amd-intel ]]; then
+        is "graphics-card check timer" "$(systemctl is-active reimei-graphics-match.timer 2>&1)" "active"
+    fi
+    line=" $(cat /proc/cmdline) "
+    if [[ "${line}" == *" rhgb "* && "${line}" == *" quiet "* ]]; then ok "the boot options ask for Reimei's boot screen"; else bad "the boot options do not ask for the boot screen"; fi
+    check "KDE's welcome window is not in the system" bash -c '! command -v plasma-welcome'
     note "system state: $(systemctl is-system-running 2>&1)"
     while IFS= read -r unit; do
         [[ -n "${unit}" ]] || continue
@@ -92,12 +100,15 @@ system_checks() {
             reimei-first-start.service | plasma-setup.service) note "${unit} failed (the test stops it)" ;;
             # KDE's crash reporter, when nobody is signed in to show a crash to.
             # What crashed is listed below.
+            # NVIDIA's own services, in a virtual PC without an NVIDIA card
+            nvidia-*.service) note "${unit} failed (there is no NVIDIA card here)" ;;
             drkonqi-coredump-processor@*.service) note "a crash could not be reported to a signed-in user" ;;
             *) bad "service failed: ${unit}"; systemctl status --no-pager --lines=12 "${unit}" 2>&1 | sed 's/^/          /' ;;
         esac
     done < <(systemctl list-units --failed --plain --no-legend 2>/dev/null | awk '{ print $1 }')
     line="$(coredumpctl list --no-pager --no-legend 2>/dev/null | awk '{ print $(NF-1) " (" $(NF-3) ")" }' | sort | uniq -c | paste -sd ';')"
     note "programs that crashed since start: ${line:-none}"
+    if [[ "${line}" =~ (kwin_wayland|plasmashell|reimei-) ]]; then bad "part of the desktop crashed"; fi
     line="$(journalctl -b --no-pager 2>/dev/null | grep -c 'avc:  denied' || :)"
     note "SELinux refusals since start: ${line}"
     journalctl -b --no-pager 2>/dev/null | grep 'avc:  denied' | sed -E 's/.*avc:  denied +//; s/ pid=[0-9]+//; s/ ino=[0-9]+//' | sort | uniq -c | sort -rn | head -n 12 | sed 's/^/          /'
@@ -132,6 +143,8 @@ desktop_checks() {
     if [[ "${line}" == *Firefox* ]]; then ok "Firefox starts: ${line}"; else bad "Firefox did not answer: ${line}"; fi
     line="$("${run[@]}" vulkaninfo --summary 2>/dev/null | grep -m 1 -E 'deviceName' | sed 's/^ *//')"
     note "Vulkan in this virtual PC: ${line:-not available}"
+    line="$(pgrep -u "${user}" -x plasmashell | head -n 1)"
+    check "GameMode may speed up the PC for the signed-in user" pkcheck --action-id com.feralinteractive.GameMode.governor-helper --process "${line}"
 }
 
 moved_checks() {
@@ -142,6 +155,14 @@ moved_checks() {
     check "the account ${user}" id "${user}"
     is "a document in the home folder" "$(cat "${home}/Documents/kept.txt" 2>/dev/null)" "written before the update"
     is "Windows programs, moved to the folder's present name" "$(cat "${home}/Games/reimei-windows/drive_c/kept.txt" 2>/dev/null)" "a Windows program"
+    is "the Lutris games, where the Flathub version looks" "$(cat "${home}/.var/app/net.lutris.Lutris/data/lutris/kept.txt" 2>/dev/null)" "the list of games"
+    line="$(grep -m 1 '^Exec=' "${home}/.config/autostart/steam.desktop" 2>/dev/null)"
+    if [[ -z "${line}" ]]; then note "Steam was not set to start at sign-in"
+    elif [[ "${line}" == "Exec=/usr/bin/steam "* ]]; then ok "Steam still starts at sign-in: ${line}"
+    else bad "Steam's start at sign-in points at something that is gone: ${line}"; fi
+    line="$(findmnt --noheadings --output TARGET /dev/nvme0n1p1 2>/dev/null | head -n 1)"
+    is "the second drive is where it was" "${line}" "$(cat /var/lib/reimei-test-drive 2>/dev/null)"
+    is "the second drive under its other name" "$(cat /run/media/media-automount/Games/library.txt 2>/dev/null)" "a game library"
     check "the account can still become administrator" bash -c "id -nG '${user}' | grep -qw wheel"
     line="$(flatpak list --system --app --columns=application 2>/dev/null | paste -sd ' ')"
     if [[ -e /var/lib/reimei-test-app ]]; then
@@ -152,6 +173,27 @@ moved_checks() {
     line="$(bootc status --format=json 2>/dev/null | jq -r '.status.rollback.image.version // empty' 2>/dev/null)"
     if [[ -n "${line}" ]]; then ok "the earlier system is kept as the way back (version ${line})"; else bad "no earlier system to go back to"; fi
     is "PC name" "$(hostname)" "$(cat /var/lib/reimei-test-hostname 2>/dev/null)"
+    # Lutris was part of the earlier system and now comes from Flathub
+    if [[ -e /var/lib/reimei-test-app ]]; then
+        for _ in $(seq 1 90); do
+            flatpak info --system net.lutris.Lutris >/dev/null 2>&1 && break
+            sleep 10
+        done
+        if flatpak info --system net.lutris.Lutris >/dev/null 2>&1; then
+            ok "Lutris is back, from Flathub"
+        else
+            bad "Lutris did not come back"
+            journalctl -b --no-pager -u reimei-added-apps.service -u reimei-migrate.service | tail -n 30 | cut -c1-200 | sed 's/^/          /'
+        fi
+    fi
+}
+
+# bootc needs to write security labels; it says nothing when it may not, and the
+# PC would be stuck on the first update that brings a new one
+updater_checks() {
+    local line
+    line="$(journalctl -b --no-pager 2>/dev/null | grep 'avc:  denied' | grep -E 'mac_admin.*unconfined_service_t' | head -n 1)"
+    if [[ -z "${line}" ]]; then ok "the updater may write every security label"; else bad "the updater was refused: ${line}"; fi
 }
 
 # EXE is tests' own small Windows program: it writes reimei-windows-test.txt
@@ -184,8 +226,14 @@ windows_checks() {
     if [[ "${out}" == "written by a Windows program"* ]]; then
         ok "a Windows .exe started and did its work: ${out%%$'\n'*} (first start took ${took} s, with the one-time download of Steam's runtime)"
     else
-        bad "the Windows test program did not do its work (exit ${rc}, after ${took} s)"
         tail -n 60 <<<"${out}" | cut -c1-220 | sed 's/^/          /'
+        # umu-launcher fetches Steam's runtime from here before anything runs
+        if [[ -z "$(find "${home}/.local/share/umu" -maxdepth 2 -name 'pressure-vessel' 2>/dev/null)" ]] &&
+            { [[ "${out}" == *"network error"* ]] || ! curl -fsS --max-time 20 -o /dev/null https://repo.steampowered.com/; }; then
+            note "Steam's runtime could not be downloaded, so the Windows program did not run"
+            exit 3
+        fi
+        bad "the Windows test program did not do its work (exit ${rc}, after ${took} s)"
     fi
     note "umu-launcher $(cat /usr/share/reimei/umu-launcher-version 2>/dev/null), $(ls /usr/share/steam/compatibilitytools.d 2>/dev/null | paste -sd ' ')"
 }
@@ -197,6 +245,7 @@ case "${mode}" in
     desktop) desktop_checks "$@" ;;
     moved) moved_checks "$@" ;;
     windows) windows_checks "$@" ;;
+    updater) updater_checks ;;
     *) echo "unknown mode ${mode}" >&2; exit 2 ;;
 esac
 exit "${failed}"

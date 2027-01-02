@@ -51,6 +51,8 @@ SSH_PORT="${SSH_PORT:-2222}"
 REGISTRY_PORT="${REGISTRY_PORT:-5000}"
 DISK="${WORK}/disk.raw"
 SERIAL="${WORK}/serial.log"
+# What the installer's screens say about themselves (installer/ui/start)
+REPORT="${WORK}/report.log"
 TEST_USER=tester
 failed=0
 
@@ -59,10 +61,10 @@ echo "Image test in ${WORK}: ${FROM:+from ${FROM} to }${IMAGE}"
 
 ### Tools ######################################################################
 
-if ! command -v qemu-system-x86_64 >/dev/null || ! command -v pnmtojpeg >/dev/null || ! ls /usr/share/OVMF/OVMF_CODE*.fd >/dev/null 2>&1; then
+if ! command -v qemu-system-x86_64 >/dev/null || [[ ! -x /usr/sbin/sfdisk ]] || ! command -v pnmtojpeg >/dev/null || ! ls /usr/share/OVMF/OVMF_CODE*.fd >/dev/null 2>&1; then
     echo "::group::Install QEMU, the UEFI firmware and the picture tools"
     sudo apt-get update -qq
-    sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf netpbm >/dev/null
+    sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf netpbm fdisk >/dev/null
     echo "::endgroup::"
 fi
 # The first of the given files that exists
@@ -162,6 +164,7 @@ install_to_drive() {
         --filesystem btrfs \
         --root-ssh-authorized-keys /output/authorized_keys \
         --karg console=ttyS0,115200 \
+        --karg systemd.show_status=true \
         --karg systemd.wants=sshd.service \
         --karg systemd.mask=reimei-first-boot-apps.service \
         "$@" \
@@ -173,7 +176,7 @@ install_to_drive() {
 start_vm() {
     # The PC's firmware settings start empty, unless this is the same PC starting again
     [[ -n "${SAME_PC:-}" && -f "${WORK}/vars.fd" ]] || cp -f "${OVMF_VARS}" "${WORK}/vars.fd"
-    sudo rm -f "${SERIAL}" "${WORK}/monitor.sock" "${WORK}/qemu.pid"
+    sudo rm -f "${SERIAL}" "${REPORT}" "${WORK}/monitor.sock" "${WORK}/qemu.pid"
     sudo qemu-system-x86_64 \
         -enable-kvm -cpu host -smp 4 -m 6144 -machine q35 \
         -drive if=pflash,format=raw,readonly=on,file="${OVMF_CODE}" \
@@ -181,6 +184,7 @@ start_vm() {
         -drive if=virtio,format=raw,cache=unsafe,file="${DISK}" \
         -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22" -device virtio-net-pci,netdev=net0 \
         -device virtio-vga -display none \
+        -device virtio-serial -chardev "file,id=report,path=${REPORT}" -device virtserialport,chardev=report,name=reimei.test \
         -smbios "type=11,value=io.systemd.credential.binary:ssh.authorized_keys.root=$(base64 -w 0 "${WORK}/key.pub")" \
         -monitor "unix:${WORK}/monitor.sock,server,nowait" \
         -serial "file:${SERIAL}" \
@@ -242,7 +246,10 @@ checks() {
 }
 
 # What the first start does, without the screens: create the account, then
-# let the sign-in screen start and sign that account in.
+# let the sign-in screen start and sign that account in. The sign-in screen
+# waits for the first start to end and then comes up by itself. It must not be
+# restarted after that: the second sign-in would meet the first one's desktop
+# still closing down, and the picture freezes.
 create_account_and_sign_in() {
     vm bash -s <<VM
 set -u
@@ -252,9 +259,16 @@ mkdir -p /etc/plasmalogin.conf.d /etc/sddm.conf.d
 printf '[Autologin]\nUser=${TEST_USER}\nSession=plasma.desktop\nRelogin=false\n' > /etc/plasmalogin.conf.d/90-image-test.conf
 cp /etc/plasmalogin.conf.d/90-image-test.conf /etc/sddm.conf.d/90-image-test.conf
 touch /etc/reimei-first-start-done /etc/plasma-setup-done
-systemctl kill reimei-first-start.service plasma-setup.service 2>/dev/null
-sleep 4
-systemctl --no-block restart display-manager.service
+if systemctl is-active --quiet display-manager.service; then
+    systemctl --no-block restart display-manager.service
+else
+    systemctl kill reimei-first-start.service plasma-setup.service 2>/dev/null
+    for _ in \$(seq 1 15); do
+        sleep 2
+        systemctl is-active --quiet display-manager.service && exit 0
+    done
+    systemctl --no-block start display-manager.service
+fi
 VM
 }
 
@@ -307,7 +321,7 @@ VM
 desktop_picture() {
     local name="$1" uid
     uid="$(vm id -u "${TEST_USER}")"
-    vm "rm -f /tmp/desktop-picture.png; timeout 60 runuser -u ${TEST_USER} -- env XDG_RUNTIME_DIR=/run/user/${uid} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus WAYLAND_DISPLAY=wayland-0 QT_QPA_PLATFORM=wayland spectacle --background --nonotify --fullscreen --output /tmp/desktop-picture.png >/dev/null 2>&1; sleep 2; cat /tmp/desktop-picture.png" > "${WORK}/screens/${name}.png" 2>/dev/null || :
+    vm "rm -f /tmp/desktop-picture.png; timeout 60 runuser -u ${TEST_USER} -- env XDG_RUNTIME_DIR=/run/user/${uid} DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${uid}/bus WAYLAND_DISPLAY=\$(tr '\\0' '\\n' < /proc/\$(pgrep -u ${TEST_USER} -x plasmashell | head -n 1)/environ | sed -n 's/^WAYLAND_DISPLAY=//p') QT_QPA_PLATFORM=wayland spectacle --background --nonotify --fullscreen --output /tmp/desktop-picture.png >/dev/null 2>&1; sleep 2; cat /tmp/desktop-picture.png" > "${WORK}/screens/${name}.png" 2>/dev/null || :
     [[ -s "${WORK}/screens/${name}.png" ]] || { echo "  note  the desktop took no picture of itself (${name})"; return 0; }
     echo "::group::Screen: ${name}"
     echo "-----BEGIN SCREEN ${name}-----"
@@ -322,16 +336,25 @@ trap 'stop_vm; sudo podman rm -f reimei-test-registry >/dev/null 2>&1 || :' EXIT
 
 # From the first start of a freshly installed PC to the checks
 first_start_to_desktop() {
-    # Before any account exists, Reimei's own first-start screens are up
-    sleep 40
+    # Before any account exists, Reimei's own first-start screens are up. The
+    # page leaves a "ready" file once it has drawn itself.
+    local state waited=0 ready=0
+    while ((waited < 120)); do
+        if vm test -e /run/reimei-first-start/ready 2>/dev/null; then
+            ready=1
+            break
+        fi
+        sleep 5
+        waited=$((waited + 5))
+    done
+    sleep 5
     screenshot "1-first-start"
     echo "First start (no account yet):"
-    local state
     state="$(vm systemctl is-active reimei-first-start.service 2>/dev/null || :)"
-    if [[ "${state}" == activating || "${state}" == active ]]; then
-        echo "  ok    Reimei's first-start screens are running"
+    if ((ready)) && [[ "${state}" == activating ]]; then
+        echo "  ok    Reimei's first-start screens are up"
     else
-        echo "  FAIL  Reimei's first-start screens are not running"
+        echo "  FAIL  Reimei's first-start screens did not come up (page ready: ${ready}, service: ${state})"
         failed=1
         vm 'journalctl -b --no-pager -u reimei-first-start.service | tail -n 40' 2>&1 | cut -c1-220 || :
     fi
@@ -354,8 +377,9 @@ first_start_to_desktop() {
     checks desktop "${TEST_USER}"
 }
 
-# A Windows program has to start and do its work. WINDOWS_CHECK=report turns a
-# failure into a warning (it needs a download from Steam's servers), off skips it.
+# A Windows program has to start and do its work. That needs a download from
+# Steam's servers: with WINDOWS_CHECK=report a download that failed is only a
+# warning. Anything else that goes wrong fails the test. off skips it.
 windows_program() {
     local wanted="${WINDOWS_CHECK:-required}"
     [[ "${wanted}" == off ]] && return 0
@@ -395,34 +419,58 @@ C
         fi
     fi
     echo "::endgroup::"
-    local passed=0
+    # 0 it worked, 3 the download from Steam's servers failed, anything else: broken
+    local result=1
     if ((made)); then
         vm 'cat > /var/tmp/hello.exe' < "${WORK}/hello.exe"
         vm 'cat > /var/tmp/image-checks.sh' < "${HERE}/image-checks.sh"
-        if vm bash /var/tmp/image-checks.sh windows "${TEST_USER}" /var/tmp/hello.exe; then
-            passed=1
+        result=0
+        vm bash /var/tmp/image-checks.sh windows "${TEST_USER}" /var/tmp/hello.exe || result=$?
+        if ((result == 3)); then
+            echo "  note  trying once more in two minutes"
+            sleep 120
+            result=0
+            vm bash /var/tmp/image-checks.sh windows "${TEST_USER}" /var/tmp/hello.exe || result=$?
         fi
     else
-        echo "  note  the Windows test program could not be made on this machine"
+        echo "  FAIL  the Windows test program could not be made on this machine"
     fi
-    if ! ((passed)); then
-        if [[ "${wanted}" == required ]]; then
-            failed=1
-        else
-            echo "::warning title=Windows programs::The Windows test program did not run in this build's virtual PC."
-        fi
+    if ((result == 3)) && [[ "${wanted}" == report ]]; then
+        echo "::warning title=Windows programs::Steam's servers could not be reached, so this build's Windows program check did not run."
+    elif ((result)); then
+        failed=1
     fi
 }
 
 new_pc() {
-    install_to_drive "${IMAGE}"
+    install_to_drive "${IMAGE}" "${NO_CARD[@]}"
     start_vm
     wait_for_vm 600 || { failed=1; return 0; }
     first_start_to_desktop
     windows_program
+    checks updater
 }
 
 ### A PC that is already in use ################################################
+
+# The virtual PC has no NVIDIA card, so on the NVIDIA images the card check would
+# rightly move it to the AMD/Intel one in the middle of the test
+NO_CARD=()
+if [[ "${GRAPHICS}" != amd-intel ]]; then
+    NO_CARD=(--karg systemd.mask=reimei-graphics-match.timer)
+fi
+
+# A second internal drive, as many gaming PCs have: one ext4 partition named Games
+games_drive() {
+    local file="${WORK}/games.raw"
+    sudo rm -f "${file}"
+    truncate -s 2G "${file}"
+    echo 'label: gpt
+start=2048, type=linux, name=Games' | /usr/sbin/sfdisk --quiet "${file}"
+    mkdir -p "${WORK}/games"
+    echo "a game library" > "${WORK}/games/library.txt"
+    /usr/sbin/mkfs.ext4 -q -L Games -d "${WORK}/games" -E offset=1048576 "${file}" 2000000
+}
 
 moved_pc() {
     # As the Reimei installer leaves it: following the public update address
@@ -430,10 +478,13 @@ moved_pc() {
     sudo podman image exists "${FROM}" && had_it=1
     install_to_drive "${FROM}" --target-imgref "${UPDATE_ADDRESS}" \
         --karg systemd.mask=bazzite-flatpak-manager.service \
-        --karg systemd.mask=nokaze-first-boot-apps.service
+        --karg systemd.mask=nokaze-first-boot-apps.service \
+        "${NO_CARD[@]}"
     # It is on the virtual drive now; the copy on this machine only takes room
     ((had_it)) || sudo podman rmi "${FROM}" >/dev/null 2>&1 || :
-    start_vm
+    games_drive
+    local drive=(-drive "if=none,id=games,format=raw,file=${WORK}/games.raw" -device "nvme,serial=games,drive=games")
+    start_vm "${drive[@]}"
     wait_for_vm 900 || { failed=1; return 0; }
     sleep 40
     screenshot "1-before-first-start"
@@ -444,7 +495,7 @@ moved_pc() {
 
     create_account_and_sign_in
     wait_for_desktop
-    vm pkill -u "${TEST_USER}" -f "(nokaze|reimei)-setup" || :
+    vm "pkill -u ${TEST_USER} -f '(nokaze|reimei)-setup'" || :
     sleep 5
     screenshot "2-before-desktop"
 
@@ -459,6 +510,15 @@ chown ${TEST_USER}: "\${home}/Documents/kept.txt"
 install -d -o ${TEST_USER} -g ${TEST_USER} "\${home}/Games" "\${home}/Games/nokaze-windows" "\${home}/Games/nokaze-windows/drive_c"
 printf 'a Windows program' > "\${home}/Games/nokaze-windows/drive_c/kept.txt"
 chown ${TEST_USER}: "\${home}/Games/nokaze-windows/drive_c/kept.txt"
+# its Lutris games, and the marker of a PC that is past its first start
+install -d -o ${TEST_USER} -g ${TEST_USER} "\${home}/.local/share/lutris"
+printf 'the list of games' > "\${home}/.local/share/lutris/kept.txt"
+chown ${TEST_USER}: "\${home}/.local/share/lutris/kept.txt"
+mkdir -p /var/lib/nokaze
+echo "finished: before the update" > /var/lib/nokaze/first-boot-apps.done
+echo "Steam at sign-in: \$(grep -m 1 '^Exec=' "\${home}/.config/autostart/steam.desktop" 2>/dev/null || echo not set)"
+# where the second drive with games on it is
+findmnt --noheadings --output TARGET /dev/nvme0n1p1 | head -n 1 | tee /var/lib/reimei-test-drive
 hostnamectl set-hostname reimei-test-pc
 hostname > /var/lib/reimei-test-hostname
 # one small app from Flathub, installed the way the app store does
@@ -517,14 +577,17 @@ VM
     checks desktop "${TEST_USER}"
 
     echo "::group::Reimei's updater on the moved PC"
-    # Run once by hand: it must find the system up to date and update the apps
-    if vm /usr/libexec/reimei-update --force 2>&1 | cut -c1-220; then
+    # Started the way its timer does: it must find the system up to date and
+    # update the apps
+    if vm systemctl start reimei-update.service; then
         echo "  ok    the updater ran"
     else
         echo "  FAIL  the updater reported a problem"
         failed=1
     fi
+    vm journalctl -b --no-pager -u reimei-update.service 2>&1 | tail -n 40 | cut -c1-220 || :
     echo "::endgroup::"
+    checks updater
 
     echo "::group::The PC after the update"
     vm 'bootc status; echo; cat /proc/cmdline; echo; journalctl -b --no-pager -u reimei-migrate.service | tail -n 20' 2>&1 | cut -c1-220 || :
@@ -551,11 +614,12 @@ iso_pc() {
         sleep 75
         screenshot "iso-${n}-installer-after-$(( (n - 1) * 75 + 15 ))s"
     done
-    if vm_is_running; then
-        echo "  ok    the PC is still running the installer after 4 minutes"
+    if grep -qx ready "${REPORT}" 2>/dev/null || sudo grep -qx ready "${REPORT}" 2>/dev/null; then
+        echo "  ok    Reimei's installer screens came up"
     else
-        echo "  FAIL  the virtual PC stopped while starting the installer"
+        echo "  FAIL  Reimei's installer screens did not come up (they reported: $(sudo cat "${REPORT}" 2>/dev/null | paste -sd ' '))"
         failed=1
+        show_serial 60
     fi
     stop_vm
     sleep 3
@@ -616,6 +680,15 @@ KS
     # 3. The installed PC, without the disc
     SAME_PC=1 start_vm
     wait_for_vm 900 || { failed=1; return 0; }
+    # Where it will look for updates: the public address, not the disc it came from
+    local follows
+    follows="$(vm bootc status --format=json 2>/dev/null | jq -r '.status.booted.image.image | "\(.transport) \(.image)"' 2>/dev/null || :)"
+    if [[ "${follows}" == "registry ${UPDATE_ADDRESS}" ]]; then
+        echo "  ok    it takes its updates from ${UPDATE_ADDRESS}"
+    else
+        echo "  FAIL  it would take its updates from '${follows}', not from ${UPDATE_ADDRESS}"
+        failed=1
+    fi
     echo "::group::The installed PC"
     vm 'bootc status; echo; cat /proc/cmdline; echo; lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS' 2>&1 | cut -c1-220 || :
     echo "::endgroup::"

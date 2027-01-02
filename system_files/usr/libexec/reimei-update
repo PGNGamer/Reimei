@@ -1,6 +1,7 @@
 #!/usr/bin/bash
 # Keeps a Reimei PC up to date without anyone pressing anything.
-# Started a few times a day by reimei-update.timer.
+# Started by reimei-update.timer: it asks every half hour, and this looks for
+# updates if the last successful look was more than six hours ago.
 #
 #   1. The system: downloads the newest Reimei image in the background. It
 #      takes over at the next restart; nothing restarts by itself, and the
@@ -14,6 +15,37 @@
 set -u
 
 log() { echo "reimei-update: $*"; }
+
+# When updates were last looked for with success. In /run, so the first check
+# after a start always happens.
+STAMP=/run/reimei-update.last
+EVERY_SECONDS=$((6 * 3600))
+# On battery, only with at least this much charge left
+BATTERY_MINIMUM=30
+
+# True when the PC runs on a battery that is getting low
+battery_is_low() {
+    local supply charge
+    for supply in /sys/class/power_supply/*; do
+        [[ "$(cat "${supply}/type" 2>/dev/null)" == Battery ]] || continue
+        # a wireless mouse or controller also reports a battery
+        [[ "$(cat "${supply}/scope" 2>/dev/null)" == Device ]] && continue
+        [[ "$(cat "${supply}/status" 2>/dev/null)" == Discharging ]] || continue
+        charge="$(cat "${supply}/capacity" 2>/dev/null)"
+        [[ "${charge}" =~ ^[0-9]+$ ]] && ((charge < BATTERY_MINIMUM)) && return 0
+    done
+    return 1
+}
+
+if [[ "${1:-}" != "--force" ]]; then
+    if [[ -e "${STAMP}" ]] && (($(date +%s) - $(stat -c %Y "${STAMP}") < EVERY_SECONDS)); then
+        exit 0
+    fi
+    if battery_is_low; then
+        log "the battery is low; waiting until the PC is charged"
+        exit 0
+    fi
+fi
 
 # Not over a connection marked as metered (a phone hotspot, a data plan):
 # an update can be several gigabytes. "--force" skips this check.
@@ -30,10 +62,22 @@ failed=0
 
 ### The system
 status="$(bootc status --format=json 2>/dev/null)"
+# A PC where someone added a system package (rpm-ostree install) is one bootc
+# does not update; rpm-ostree does, and keeps the added package.
+changed="$(jq -r '[.status.booted.incompatible, .status.staged.incompatible] | any' <<<"${status}" 2>/dev/null)"
 booted="$(jq -r '.status.booted.image.image.image // empty' <<<"${status}" 2>/dev/null)"
 staged="$(jq -r '.status.staged.image.image.image // empty' <<<"${status}" 2>/dev/null)"
-if [[ -z "${booted}" ]]; then
-    log "cannot tell which image this PC runs; leaving the system alone"
+if [[ "${changed}" == true ]]; then
+    log "this PC has system packages of its own; updating with rpm-ostree"
+    if rpm-ostree upgrade; then
+        log "the system is up to date, or the new version takes over at the next restart"
+    else
+        log "the system update did not finish; it is tried again later"
+        failed=1
+    fi
+elif [[ -z "${booted}" ]]; then
+    log "cannot tell which image this PC runs, so the system was not updated"
+    failed=1
 elif [[ -n "${staged}" && "${staged}" != "${booted}" ]]; then
     # reimei-graphics-match has downloaded the image with another graphics
     # driver. An update of the running image would throw that download away.
@@ -64,4 +108,5 @@ if command -v flatpak >/dev/null 2>&1; then
     fi
 fi
 
+((failed)) || touch "${STAMP}"
 exit "${failed}"
