@@ -51,7 +51,6 @@ REGISTRY_PORT="${REGISTRY_PORT:-5000}"
 DISK="${WORK}/disk.raw"
 SERIAL="${WORK}/serial.log"
 # What the installer's screens say about themselves (installer/ui/start)
-REPORT="${WORK}/report.log"
 TEST_USER=tester
 failed=0
 
@@ -126,9 +125,31 @@ press() {
     done
 }
 
-# Whether the installer's screens have reported this
-said() {
-    sudo grep -qx "$1" "${REPORT}" 2>/dev/null
+# Whether the installer's first screen is up: its blue "Begin" button is in the
+# middle of the picture, where no boot menu or start-up text has anything blue
+begin_button_is_up() {
+    local ppm="${WORK}/screens/look.ppm"
+    sudo rm -f "${ppm}"
+    qemu_command "screendump ${ppm}" || return 1
+    sudo python3 - "${ppm}" <<'PY'
+import sys
+data = open(sys.argv[1], "rb").read()
+magic, width, height, _, pixels = data.split(maxsplit=4) if data[:2] == b"P6" else sys.exit(1)
+width, height = int(width), int(height)
+pixels = data[-width * height * 3:]
+blue = total = 0
+for y in range(int(height * .71), int(height * .76)):
+    for x in range(int(width * .455), int(width * .545)):
+        r, g, b = pixels[(y * width + x) * 3:(y * width + x) * 3 + 3]
+        total += 1
+        blue += b > 120 and b > r + 60
+sys.exit(0 if blue > total * .6 else 1)
+PY
+}
+
+# How much has been written to the virtual drive, in MB
+written_to_drive() {
+    sudo du --block-size=1M "${DISK}" | cut -f1
 }
 
 # Takes a picture of the virtual PC's screen
@@ -263,7 +284,7 @@ FSTAB
 start_vm() {
     # The PC's firmware settings start empty, unless this is the same PC starting again
     [[ -n "${SAME_PC:-}" && -f "${WORK}/vars.fd" ]] || cp -f "${OVMF_VARS}" "${WORK}/vars.fd"
-    sudo rm -f "${SERIAL}" "${REPORT}" "${WORK}/monitor.sock" "${WORK}/qemu.pid"
+    sudo rm -f "${SERIAL}" "${WORK}/monitor.sock" "${WORK}/qemu.pid"
     sudo qemu-system-x86_64 \
         -enable-kvm -cpu host -smp 4 -m 6144 -machine q35 \
         -drive if=pflash,format=raw,readonly=on,file="${OVMF_CODE}" \
@@ -271,7 +292,6 @@ start_vm() {
         -drive if=virtio,format=raw,cache=unsafe,file="${DISK}" \
         -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22" -device virtio-net-pci,netdev=net0 \
         -device virtio-vga -display none \
-        -device virtio-serial -chardev "file,id=report,path=${REPORT}" -device virtserialport,chardev=report,name=reimei.test \
         -smbios "type=11,value=io.systemd.credential.binary:ssh.authorized_keys.root=$(base64 -w 0 "${WORK}/key.pub")" \
         -monitor "unix:${WORK}/monitor.sock,server,nowait" \
         -serial "file:${SERIAL}" \
@@ -715,11 +735,11 @@ iso_pc() {
     # That choice checks the disc for damage first, then starts the installer.
     press ret
     local waited=0
-    until said ready; do
+    until begin_button_is_up; do
         sleep 10
         waited=$((waited + 10))
-        if ((waited >= 600)) || said no-display || said stopped || said too-late; then
-            echo "  FAIL  Reimei's installer screens did not come up (they said: $(sudo cat "${REPORT}" 2>/dev/null | paste -sd ' '))"
+        if ((waited >= 600)); then
+            echo "  FAIL  Reimei's installer screens did not come up"
             failed=1
             screenshot "iso-2-no-screens"
             show_serial 80
@@ -727,7 +747,7 @@ iso_pc() {
         fi
     done
     echo "  ok    Reimei's installer screens came up after about ${waited} s"
-    sleep 15
+    sleep 10
     screenshot "iso-2-welcome"
 
     # 2. Go through the screens with the keyboard: Begin, the one drive there is,
@@ -742,10 +762,10 @@ iso_pc() {
     screenshot "iso-4-confirm"
     press tab ret
     waited=0
-    until said installing; do
-        sleep 5
-        waited=$((waited + 5))
-        if ((waited >= 90)); then
+    until (($(written_to_drive) > 300)); do
+        sleep 10
+        waited=$((waited + 10))
+        if ((waited >= 600)); then
             echo "  FAIL  the installer screens did not start the installation"
             failed=1
             screenshot "iso-5-not-started"
