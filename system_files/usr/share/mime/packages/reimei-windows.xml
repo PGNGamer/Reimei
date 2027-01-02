@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Kinds of Windows files that the shared list of file types does not know, or
+     knows only in some versions. The weight (50 is normal) makes these names win
+     if a later version of the list gives one of these files another name. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-bat">
+    <comment>Windows batch file</comment>
+    <glob pattern="*.bat"/>
+    <glob weight="60" pattern="*.cmd"/>
+  </mime-type>
+  <mime-type type="application/microsoftpatch">
+    <comment>Windows Installer patch</comment>
+    <glob weight="60" pattern="*.msp"/>
+  </mime-type>
+  <mime-type type="application/microsoftupdate">
+    <comment>Windows update package</comment>
+    <glob weight="60" pattern="*.msu"/>
+  </mime-type>
+  <mime-type type="application/x-windows-script">
+    <comment>Windows script</comment>
+    <sub-class-of type="text/plain"/>
+    <glob weight="60" pattern="*.wsf"/>
+  </mime-type>
+  <mime-type type="application/hta">
+    <comment>Windows HTML application</comment>
+    <sub-class-of type="text/plain"/>
+    <glob weight="60" pattern="*.hta"/>
+  </mime-type>
+</mime-info>

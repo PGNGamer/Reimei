@@ -168,10 +168,16 @@ with tempfile.TemporaryDirectory() as top:
         {"name": "sdb", "path": "/dev/sdb", "size": 31000000000, "type": "disk", "rm": True, "hotplug": True, "tran": "usb", "children": [
             {"name": "sdb1", "path": "/dev/sdb1", "label": None, "size": 30999000000, "fstype": "exfat", "mountpoints": ["/run/media/you/3A1B"], "type": "part"}]},
         {"name": "zram0", "path": "/dev/zram0", "size": 8000000000, "fstype": "swap", "mountpoints": ["[SWAP]"], "type": "disk"},
-        {"name": "loop0", "path": "/dev/loop0", "size": 100000, "fstype": "squashfs", "mountpoints": ["/snap/x"], "type": "loop"}]}
+        {"name": "loop0", "path": "/dev/loop0", "size": 100000, "fstype": "squashfs", "mountpoints": ["/snap/x"], "type": "loop"},
+        {"name": "loop1", "path": "/dev/loop1", "label": "SETUP", "size": 700000000, "fstype": "iso9660", "mountpoints": ["/run/media/you/SETUP"], "type": "loop"},
+        {"name": "sdc", "path": "/dev/sdc", "size": 16000000000, "type": "disk", "rm": True, "tran": "usb", "children": [
+            {"name": "sdc1", "path": "/dev/sdc1", "size": 15999000000, "fstype": "BitLocker", "mountpoints": [None], "type": "part"}]},
+        {"name": "sdd", "path": "/dev/sdd", "size": 16000000000, "type": "disk", "rm": True, "tran": "usb", "children": [
+            {"name": "sdd1", "path": "/dev/sdd1", "size": 15999000000, "fstype": "BitLocker", "mountpoints": [None], "type": "part", "children": [
+                {"name": "bitlk-1", "path": "/dev/mapper/bitlk-1", "label": "Work", "size": 15998000000, "fstype": "ntfs", "mountpoints": ["/run/media/you/Work"], "type": "crypt"}]}]}]}
     fake = lambda *_a, **_k: types.SimpleNamespace(stdout=json.dumps(LSBLK), stderr="", returncode=0)
     found = files.drives(run=fake, usage=lambda path: {"total": 100, "free": 40})
-    check([d["device"] for d in found] == ["", "/dev/sda1", "/dev/sdb1"], "only the system drive and drives that hold files are listed")
+    check([d["device"] for d in found] == ["", "/dev/sda1", "/dev/sdb1", "/dev/loop1", "/dev/sdc1", "/dev/mapper/bitlk-1"], "only the system drive and drives that hold files are listed")
     check(found[1]["name"] == "Games" and found[1]["path"] == "" and not found[1]["removable"], "an internal drive that is not open yet")
     check(found[2]["name"] == "31 GB USB drive" and found[2]["removable"] and found[2]["disk"] == "/dev/sdb" and found[2]["free"] == 40, "a USB stick")
 
@@ -182,6 +188,23 @@ with tempfile.TemporaryDirectory() as top:
     check(files.drive_action("mount", "/dev/sda1", found, run=udisks) == {"path": "/run/media/you/Games"}, "mount says where the drive opened")
     files.drive_action("eject", "/dev/sdb1", found, run=udisks)
     check(ran[-2:] == [["udisksctl", "unmount", "-b", "/dev/sdb1"], ["udisksctl", "power-off", "-b", "/dev/sdb"]], "eject unmounts, then powers the stick off")
+    check(found[3]["name"] == "SETUP" and found[3]["removable"], "a disc image that was opened as a drive")
+    files.drive_action("eject", "/dev/mapper/bitlk-1", found, run=udisks)
+    check(ran[-3:] == [["udisksctl", "unmount", "-b", "/dev/mapper/bitlk-1"], ["udisksctl", "lock", "-b", "/dev/sdd1"], ["udisksctl", "power-off", "-b", "/dev/sdd"]], "eject locks a BitLocker drive again")
+
+    keys = []
+    def bitlocker(typed, works):
+        def run(command, **more):
+            if command[0] == "kdialog":
+                return types.SimpleNamespace(stdout=(typed or "") + "\n", stderr="", returncode=0 if typed else 1)
+            if command[1] == "unlock":
+                keys.append((command[3], os.pread(more["pass_fds"][0], 100, 0).decode()))
+                return types.SimpleNamespace(stdout="Unlocked /dev/sdc1 as /dev/dm-3.\n" if works else "", stderr="", returncode=0 if works else 1)
+            return types.SimpleNamespace(stdout=f"Mounted {command[3]} at /run/media/you/Work.\n", stderr="", returncode=0)
+        return run
+    check(files.drive_action("mount", "/dev/sdc1", found, run=bitlocker("secret 1", True)) == {"path": "/run/media/you/Work"} and keys == [("/dev/sdc1", "secret 1")], "a BitLocker drive opens with its password")
+    check("error" in files.drive_action("mount", "/dev/sdc1", found, run=bitlocker("wrong", False)), "a wrong BitLocker password says so")
+    check(files.drive_action("mount", "/dev/sdc1", found, run=bitlocker("", True)) == {"path": ""}, "Cancel leaves a BitLocker drive locked")
     check("error" in files.drive_action("mount", "/dev/sdz9", found, run=udisks) and "error" in files.drive_action("mount", "/dev/sda1; rm -rf /", found, run=udisks), "unknown drives are refused")
 
 print(f"All {checks} checks passed.")

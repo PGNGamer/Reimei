@@ -1,12 +1,14 @@
 #!/usr/bin/bash
 # Windows program support for Reimei.
 #
-#   reimei-run-exe FILE [ARGS]     run a .exe, or install a .msi
+#   reimei-run-exe FILE [ARGS]     open a file from Windows: run a program or script,
+#                                  install a .msi, add a .reg, follow a shortcut
 #   reimei-run-exe --shortcut LNK  start an installed program from its Windows shortcut
 #   reimei-run-exe --pick          choose a .exe or .msi in a file dialog
 #   reimei-run-exe --settings      open the Windows settings panel (winecfg)
 #   reimei-run-exe --remove        open the Windows "remove programs" list
 #   reimei-run-exe --sync          refresh the app menu from installed programs
+#   reimei-run-exe --prepare       do the one-time setup now, quietly (runs at sign-in)
 #
 # Programs run with the GE-Proton built into the OS, through umu-launcher
 # (built into Reimei). They all share one Windows environment, kept in
@@ -34,21 +36,90 @@ notify() {
 }
 
 usage() {
-    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# A message that needs reading stays until it is closed
+explain() {
+    echo "$1: $2" >&2
+    if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && command -v kdialog >/dev/null 2>&1; then
+        kdialog --title "$1" --sorry "$2" >/dev/null 2>&1 || :
+    else
+        notify "$1" "$2"
+    fi
+}
+
+# Microsoft's programs and umu-launcher want paths the way Windows writes them.
+# Drive Z: is the Linux file system.
+windows_path() {
+    printf 'Z:%s' "${1//\//\\}"
+}
+
+# Starts one of Windows' own programs (msiexec, regedit ...). By its full path, so
+# that Proton starts it the way it starts any other program; given only a name, it
+# goes through Wine's 32-bit loader first.
+windows_tool() {
+    local name="$1" folder=windows/system32
+    shift
+    case "${name}" in
+        regedit | hh) folder=windows ;;
+    esac
+    umu-run "${WINEPREFIX}/drive_c/${folder}/${name}.exe" "$@"
 }
 
 # One-time setup of the shared Windows environment: the Visual C++ runtime and
 # the standard Windows fonts, which most Windows programs expect to find.
 # Needs internet. If it fails it is tried again on the next run.
+# It normally happens in the background at the first sign-in (--prepare). A
+# program opened meanwhile waits for it, so that two setups never meet.
 prepare() {
+    local quiet="${1:-}" lock
     mkdir -p "${WINEPREFIX}"
-    [[ -f "${WINEPREFIX}/.reimei-ready" || "${REIMEI_SKIP_RUNTIMES:-0}" == "1" ]] && return 0
-    notify "Setting up Windows program support" "This happens once and takes a few minutes."
-    if umu-run winetricks vcrun2022 corefonts; then
+    [[ -f "${WINEPREFIX}/.reimei-ready" ]] && return 0
+    exec {lock}>"${WINEPREFIX}/.reimei-setup.lock"
+    if ! flock --nonblock "${lock}"; then
+        if [[ -n "${quiet}" ]]; then
+            exec {lock}>&-
+            return 0
+        fi
+        notify "Setting up Windows program support" "This happens once. Your program opens when it is done."
+        flock --timeout 1800 "${lock}" || :
+    fi
+    if [[ -f "${WINEPREFIX}/.reimei-ready" || "${REIMEI_SKIP_RUNTIMES:-0}" == "1" ]]; then
+        exec {lock}>&-
+        return 0
+    fi
+    [[ -n "${quiet}" ]] || notify "Setting up Windows program support" "This happens once and takes a few minutes."
+    # (the lock is not handed on: Windows' background services outlive the setup)
+    # What happened is in reimei-setup.log in that folder
+    if timeout 1800 umu-run winetricks vcrun2022 corefonts >"${WINEPREFIX}/reimei-setup.log" 2>&1 {lock}>&-; then
         touch "${WINEPREFIX}/.reimei-ready"
     else
-        echo "Could not install the Visual C++ runtime and fonts; will try again next time." >&2
+        echo "Could not install the Visual C++ runtime and fonts; will try again next time (see ${WINEPREFIX}/reimei-setup.log)." >&2
     fi
+    exec {lock}>&-
+}
+
+# umu-launcher downloads Steam's runtime before the first program
+runtime_is_here() {
+    [[ -n "$(find "${XDG_DATA_HOME:-${HOME}/.local/share}/umu" "${HOME}/.local/share/umu" -maxdepth 2 -name pressure-vessel -print -quit 2>/dev/null)" ]]
+}
+
+# The setup in the background. Not on a connection that costs by the megabyte,
+# and not when the drive is nearly full; the first program then does it.
+prepare_in_background() {
+    [[ -f "${WINEPREFIX}/.reimei-ready" ]] && return 0
+    command -v umu-run >/dev/null 2>&1 || return 0
+    nm-online --quiet --timeout=900 2>/dev/null || return 0
+    local metered free
+    metered="$(busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager \
+        org.freedesktop.NetworkManager Metered 2>/dev/null)"
+    [[ "${metered}" == "u 1" || "${metered}" == "u 3" ]] && return 0
+    free="$(df --output=avail --block-size=1G "${HOME}" 2>/dev/null | tail -n 1)"
+    ((${free:-0} >= 8)) || return 0
+    renice -n 19 $$ >/dev/null 2>&1 || :
+    ionice -c 3 -p $$ >/dev/null 2>&1 || :
+    prepare quiet
 }
 
 # Add newly installed programs to the app menu and remove ones that are gone
@@ -60,6 +131,86 @@ sync_menu() {
     fi
 }
 
+# What kind of program a file is, from its first bytes. Prints one of:
+#   window, console   a Windows program (console: it talks in a text window)
+#   arm               a Windows program for PCs with an ARM processor
+#   old               a program for MS-DOS or 16-bit Windows
+#   none              not a program at all
+program_kind() {
+    local file="$1" header machine subsystem
+    number() { od -An -v -t "u$2" -j "$1" -N "$2" -- "${file}" 2>/dev/null | tr -d '[:space:]'; }
+    [[ "$(number 0 2)" == 23117 ]] || { echo none; return; } # "MZ"
+    header="$(number 60 4)"
+    if [[ -z "${header}" || "$(number "${header}" 4)" != 17744 ]]; then # "PE"
+        echo old
+        return
+    fi
+    machine="$(number $((header + 4)) 2)"
+    subsystem="$(number $((header + 92)) 2)"
+    case "${machine}:${subsystem}" in
+        43620:* | 452:*) echo arm ;;
+        *:3) echo console ;;
+        *) echo window ;;
+    esac
+}
+
+# Starts a Windows program. One that talks in a text window gets that window,
+# as on Windows, unless it was started from a terminal.
+start_program() {
+    local file="$1" kind
+    shift
+    kind="$(program_kind "${file}")"
+    case "${kind}" in
+        none)
+            explain "This is not a Windows program" "${file##*/} is named like a program but does not hold one. If it was downloaded, the download may be damaged or incomplete."
+            return 1
+            ;;
+        old)
+            explain "This program is too old" "${file##*/} was made for MS-DOS or an early Windows. Today's Windows cannot run it either. For MS-DOS programs, install DOSBox from the app store."
+            return 1
+            ;;
+        arm)
+            explain "This program is for another kind of PC" "${file##*/} was made for Windows PCs with an ARM processor. Look for the x64 version of the same download."
+            return 1
+            ;;
+        console)
+            if [[ ! -t 0 && ! -t 1 ]]; then
+                windows_tool wineconsole "$(windows_path "${file}")" "$@"
+                return
+            fi
+            ;;
+    esac
+    umu-run "${file}" "$@"
+}
+
+# Windows asks before it changes the registry, so this does too
+add_registry_file() {
+    local file="$1"
+    if [[ "${REIMEI_ASSUME_YES:-0}" != "1" ]]; then
+        kdialog --title "Add to the Windows registry" --warningcontinuecancel \
+            "${file##*/} changes settings of the Windows programs on this PC. Only continue if you trust where it came from." || return 0
+    fi
+    if windows_tool regedit /S "$(windows_path "${file}")"; then
+        notify "Added to the Windows registry" "${file##*/}"
+    else
+        explain "Could not add it to the Windows registry" "${file##*/} could not be read."
+        return 1
+    fi
+}
+
+# A Windows internet shortcut: a small text file with the address in it
+open_url_file() {
+    local file="$1" url
+    url="$(tr -d '\000\r' <"${file}" | sed -n 's/^[[:space:]]*[Uu][Rr][Ll]=//p' | sed -n 1p)"
+    case "${url,,}" in
+        http://* | https://* | ftp://* | mailto:* | steam://*) xdg-open "${url}" ;;
+        *)
+            explain "Could not open the shortcut" "${file##*/} does not lead to a web page."
+            return 1
+            ;;
+    esac
+}
+
 run_file() {
     local file="$1"
     shift
@@ -68,35 +219,70 @@ run_file() {
         notify "Could not open the Windows program" "File not found: ${file}"
         return 2
     fi
+    file="$(realpath -- "${file}")"
+
+    # What does not need the Windows environment
+    case "${file,,}" in
+        *.url)
+            open_url_file "${file}"
+            return
+            ;;
+        *.appx | *.appxbundle | *.msix | *.msixbundle | *.appinstaller)
+            explain "This is a Microsoft Store app" "${file##*/} can only be installed by Windows itself. Look on the maker's website for a .exe or .msi of the same program."
+            return 1
+            ;;
+        *.msu)
+            explain "This is an update for Windows" "${file##*/} updates Windows itself. Reimei keeps itself up to date, so it is not needed here."
+            return 1
+            ;;
+        *.dll | *.sys | *.ocx | *.drv)
+            explain "This is a part of a program" "${file##*/} is used by a Windows program and cannot be opened by itself."
+            return 1
+            ;;
+    esac
+
     if ! command -v umu-run >/dev/null 2>&1; then
         # Nothing else would show after a double-click
         echo "umu-run (umu-launcher) is not installed" >&2
         notify "Could not open the Windows program" "The part of the system that runs Windows programs (umu-launcher) is missing."
         return 127
     fi
-    file="$(realpath -- "${file}")"
+    if ! runtime_is_here && ! curl -fsS --max-time 20 -o /dev/null https://repo.steampowered.com/; then
+        explain "Windows programs need the internet once" "The first Windows program needs a one-time download. Connect this PC to the internet and open ${file##*/} again."
+        return 1
+    fi
     # Start in the program's own folder, as Windows does. A double-click already
     # starts there; the file picker and a terminal do not.
     cd -- "$(dirname -- "${file}")" || :
+    # What the Windows side may reach: umu-launcher only works this out by itself
+    # for a .exe
+    export STEAM_COMPAT_INSTALL_PATH="${STEAM_COMPAT_INSTALL_PATH:-${PWD}}"
     prepare
     local rc=0
     case "${file,,}" in
-        *.msi)
-            # msiexec is a Windows program, so it needs the path in Windows form.
-            # Drive Z: is the Linux file system.
-            local winpath="Z:${file//\//\\}"
-            STEAM_COMPAT_INSTALL_PATH="$(dirname -- "${file}")" umu-run msiexec /i "${winpath}" "$@" || rc=$?
-            ;;
-        *)
-            umu-run "${file}" "$@" || rc=$?
-            ;;
+        *.msi) windows_tool msiexec /i "$(windows_path "${file}")" "$@" || rc=$? ;;
+        *.msp) windows_tool msiexec /p "$(windows_path "${file}")" "$@" || rc=$? ;;
+        # A text window for the script, which closes when it ends, as on Windows
+        *.bat | *.cmd) windows_tool wineconsole "$(windows_path "${file}")" "$@" || rc=$? ;;
+        *.reg) add_registry_file "${file}" || rc=$? ;;
+        *.vbs | *.vbe | *.wsf) windows_tool wscript "$(windows_path "${file}")" "$@" || rc=$? ;;
+        *.hta) windows_tool mshta "$(windows_path "${file}")" "$@" || rc=$? ;;
+        *.chm) windows_tool hh "$(windows_path "${file}")" || rc=$? ;;
+        *.hlp) windows_tool winhlp32 "$(windows_path "${file}")" || rc=$? ;;
+        *.cpl) windows_tool control "$(windows_path "${file}")" || rc=$? ;;
+        *.lnk) run_shortcut "${file}" || rc=$? ;;
+        # A screen saver; without /S it would only show its settings
+        *.scr) start_program "${file}" "${@:-/S}" || rc=$? ;;
+        *) start_program "${file}" "$@" || rc=$? ;;
     esac
     sync_menu
     return "${rc}"
 }
 
+# A Windows shortcut. Those of installed programs lead into the Windows
+# environment; those on a Windows drive or a USB stick lead to a file there.
 run_shortcut() {
-    local lnk="$1"
+    local lnk="$1" wanted
     local -a parts=()
     prepare
     if mapfile -d '' parts < <("${SHORTCUTS}" resolve "${lnk}") && ((${#parts[@]} >= 2)); then
@@ -104,10 +290,22 @@ run_shortcut() {
         if [[ -n "${workdir}" && -d "${workdir}" ]]; then
             cd -- "${workdir}" || :
         fi
-        umu-run "${target}" "${parts[@]:2}"
-    else
+        export STEAM_COMPAT_INSTALL_PATH
+        STEAM_COMPAT_INSTALL_PATH="$(dirname -- "${target}")"
+        case "${target,,}" in
+            *.exe) start_program "${target}" "${parts[@]:2}" ;;
+            *.lnk) return 1 ;; # a shortcut to a shortcut: never followed in circles
+            *.msi | *.msp | *.bat | *.cmd | *.reg | *.vbs | *.vbe | *.wsf | *.hta | *.chm | *.hlp | *.cpl | *.scr | *.url)
+                "$0" "${target}" "${parts[@]:2}" ;;
+            *) xdg-open "${target}" ;; # a folder or a document
+        esac
+    elif [[ "$(realpath -- "${lnk}")" == "$(realpath -- "${WINEPREFIX}")"/* ]]; then
         # The shortcut could not be read here, so let Windows open it itself
-        umu-run start /unix "${lnk}"
+        windows_tool start /unix "${lnk}"
+    else
+        wanted="$("${SHORTCUTS}" target "${lnk}" 2>/dev/null)"
+        explain "The shortcut leads nowhere" "${lnk##*/} points to ${wanted:-something} on the PC it was made on, and that is not on this PC."
+        return 1
     fi
 }
 
@@ -127,17 +325,20 @@ case "${1:-}" in
         ;;
     --pick)
         file="$(kdialog --title "Choose a Windows program or installer" \
-            --getopenfilename "${HOME}" "Windows programs (*.exe *.msi *.EXE *.MSI)")" || exit 0
+            --getopenfilename "${HOME}" "Windows programs (*.exe *.msi *.bat *.cmd *.EXE *.MSI *.BAT *.CMD)")" || exit 0
         [[ -n "${file}" ]] && run_file "${file}"
         ;;
     --settings)
         prepare
-        umu-run winecfg
+        windows_tool winecfg
         ;;
     --remove)
         prepare
-        umu-run uninstaller
+        windows_tool uninstaller
         sync_menu
+        ;;
+    --prepare)
+        prepare_in_background
         ;;
     --sync)
         "${SHORTCUTS}" sync

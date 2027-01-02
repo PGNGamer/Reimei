@@ -267,10 +267,10 @@ const KINDS = {
   video: ["video", "mp4 mkv webm avi mov wmv flv m4v mpg mpeg ts"],
   audio: ["sound", "mp3 flac ogg opus wav m4a aac wma mid midi"],
   archive: ["archive", "zip tar gz tgz xz txz bz2 tbz2 zst 7z rar cab pak"],
-  doc: ["document", "txt md pdf doc docx odt rtf xls xlsx ods csv ppt pptx odp epub log nfo"],
-  windows: ["Windows program", "exe msi bat cmd lnk dll"],
+  doc: ["document", "txt md pdf doc docx odt rtf xls xlsx ods csv ppt pptx pps ppsx docm xlsm xlsb pptm odp epub log nfo"],
+  windows: ["Windows program", "exe msi msp bat cmd lnk url reg vbs wsf hta scr cpl chm dll"],
   app: ["program", "appimage sh run x86_64 desktop flatpakref rpm deb jar"],
-  code: ["code", "py js ts html css json xml yaml yml toml ini cfg conf c h cpp hpp rs go java lua cs php rb sql"],
+  code: ["code", "py js ts html css json xml yaml yml toml ini inf ps1 cfg conf c h cpp hpp rs go java lua cs php rb sql"],
   disc: ["disc image", "iso img bin cue chd gdi nsp xci wbfs rvz gcm"],
   font: ["font", "ttf otf woff woff2"],
 };
@@ -471,6 +471,7 @@ async function openDrive(d) {
   showSide();
   if (answer.error) return note(answer.error, { bad: true, title: "Could not open " + d.name });
   if (answer.path) go(answer.path);
+  else showStatus();
 }
 async function eject(d) {
   const inside = d.path && (here === d.path || here.startsWith(d.path + "/"));
@@ -479,7 +480,7 @@ async function eject(d) {
   if (answer.drives) drives = answer.drives;
   showSide();
   if (answer.error) note(answer.error, { bad: true, title: "Could not eject " + d.name });
-  else if (d.removable) note(d.name + " is safe to unplug.");
+  else if (d.removable) note(d.device.startsWith("/dev/loop") ? d.name + " is closed." : d.name + " is safe to unplug.");
 }
 document.querySelector(".side").addEventListener("click", e => {
   const out = e.target.closest("[data-eject]");

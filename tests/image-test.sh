@@ -580,12 +580,76 @@ C
     fi
 }
 
+# One file of every kind a person brings from a Windows PC, opened the way a
+# double-click opens it. Runs after windows_program, which makes hello.exe and
+# shows that Windows programs run at all.
+windows_files() {
+    local files="${WORK}/from-windows" tool missing=()
+    [[ "${WINDOWS_CHECK:-required}" == off ]] && return 0
+    if [[ ! -s "${WORK}/hello.exe" ]]; then
+        echo "  FAIL  no Windows test program, so the other Windows files were not tried"
+        failed=1
+        return 0
+    fi
+    echo "::group::Make files as they come from a Windows PC"
+    sudo apt-get install -y -qq --no-install-recommends wixl genisoimage gcc-mingw-w64-i686 >/dev/null || :
+    for tool in wixl genisoimage i686-w64-mingw32-gcc; do
+        command -v "${tool}" >/dev/null || missing+=("${tool}")
+    done
+    if ((${#missing[@]})); then
+        echo "::endgroup::"
+        echo "  FAIL  the Windows files could not be made on this machine (missing: ${missing[*]})"
+        failed=1
+        return 0
+    fi
+    rm -rf "${files}"
+    python3 "${HERE}/windows-files.py" "${files}"
+    cp "${WORK}/hello.exe" "${WORK}/tested.exe"
+    # Older programs and most installers are 32-bit
+    mkdir -p "${files}/32-bit"
+    i686-w64-mingw32-gcc -O1 -w -o "${files}/32-bit/old program.exe" "${WORK}/hello.c"
+    # An installer that puts one program in Program Files and in the Start Menu
+    cat > "${WORK}/installer.wxs" <<'WXS'
+<?xml version="1.0"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Reimei Test" Language="1033" Version="1.0.0" Manufacturer="Kuraboshi" UpgradeCode="7d1c6a0e-5b0a-4f63-9f0e-2a4a5f0d6c11">
+    <Package InstallerVersion="200" Compressed="yes"/>
+    <Media Id="1" Cabinet="files.cab" EmbedCab="yes"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Reimei Test">
+          <Component Id="Program" Guid="c1b0a3b2-94c5-4f0a-8a55-3f0d1f0e7a21" Win64="yes">
+            <File Id="Exe" Name="tested.exe" Source="tested.exe" KeyPath="yes">
+              <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="Reimei Test Program" WorkingDirectory="INSTALLDIR" Advertise="no"/>
+            </File>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" Name="Programs"/>
+    </Directory>
+    <Feature Id="Everything" Level="1"><ComponentRef Id="Program"/></Feature>
+  </Product>
+</Wix>
+WXS
+    (cd "${WORK}" && wixl -a x64 -o "${files}/program.msi" installer.wxs)
+    mkdir -p "${WORK}/disc"
+    cp "${WORK}/hello.exe" "${WORK}/disc/setup.exe"
+    genisoimage -quiet -J -r -V GAME_DISC -o "${files}/game.iso" "${WORK}/disc"
+    ls -l "${files}"
+    echo "::endgroup::"
+    tar -C "${WORK}" -c from-windows | vm 'rm -rf /var/tmp/from-windows; tar -C /var/tmp -x'
+    checks windows-files "${TEST_USER}" /var/tmp/from-windows
+    screenshot "4-word-document"
+    desktop_picture "4-word-document-from-inside"
+}
+
 new_pc() {
     install_to_drive "${IMAGE}" "${NO_CARD[@]}"
     start_vm
     wait_for_vm 600 || { failed=1; return 0; }
     first_start_to_desktop
     windows_program
+    windows_files
     checks updater
 }
 

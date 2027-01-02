@@ -1,0 +1,8 @@
+; 32-bit Windows programs need this. Wine changes their libraries in memory after
+; loading them ("execmod"). Fedora allows that for its own Wine by labelling the
+; files; the GE-Proton in Reimei is in another folder. The user's side of the check
+; already passes, because Fedora allows it there. What was refused is the second
+; check, on the system image that /usr is mounted from, which counts as the kernel.
+(typeattributeset cil_gen_require kernel_t)
+(typeattributeset cil_gen_require lib_t)
+(allow kernel_t lib_t (file (execmod)))

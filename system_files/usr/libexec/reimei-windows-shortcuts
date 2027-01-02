@@ -3,6 +3,7 @@
 
     reimei-windows-shortcuts sync          create / remove app menu entries, print new names
     reimei-windows-shortcuts resolve LNK   print target, working folder and arguments (NUL separated)
+    reimei-windows-shortcuts target LNK    print the target as the shortcut has it (C:\\...)
 
 When a Windows installer finishes it leaves .lnk shortcuts on the Windows
 desktop and in the Windows Start Menu. `sync` reads those and writes matching
@@ -165,8 +166,13 @@ def win_to_unix(winpath):
             drive = Path("/")
         else:
             return None
-    current = drive.resolve()
-    for part in [p for p in winpath[2:].replace("/", "\\").split("\\") if p]:
+    return walk(drive.resolve(), winpath[2:])
+
+
+def walk(folder, winpath):
+    """Follows a Windows path (without its drive) from a folder, ignoring case."""
+    current = folder
+    for part in [p for p in winpath.replace("/", "\\").split("\\") if p]:
         candidate = current / part
         if not candidate.exists():
             try:
@@ -180,8 +186,19 @@ def win_to_unix(winpath):
     return current
 
 
+def same_drive(lnk_path, winpath):
+    """The file a shortcut means when it lies on the drive it was made for: a
+    Windows drive (C:\\...) or a USB stick (D:\\...) that is open on this PC."""
+    if not winpath or len(winpath) < 4 or winpath[1] != ":":
+        return None
+    for folder in Path(os.path.abspath(lnk_path)).parents:
+        if os.path.ismount(folder):
+            return None if folder in (Path("/"), Path.home(), Path("/var/home"), Path("/home")) else walk(folder, winpath[2:])
+    return None
+
+
 def resolve(lnk_path):
-    """Returns (program file, working folder, [arguments]) for a shortcut, or None."""
+    """Returns (file or folder, working folder, [arguments]) for a shortcut, or None."""
     lnk_path = Path(lnk_path)
     try:
         info = parse_lnk(lnk_path)
@@ -189,13 +206,17 @@ def resolve(lnk_path):
         return None
     if not info:
         return None
-    target = win_to_unix(info.get("target"))
+    in_environment = PREFIX.resolve() in lnk_path.resolve().parents
+    target = None if in_environment else same_drive(lnk_path, info.get("target"))
+    on_that_drive = target is not None
+    if target is None:
+        target = win_to_unix(info.get("target"))
     if target is None and info.get("relative"):
         guess = (lnk_path.parent / info["relative"].replace("\\", "/")).resolve()
         target = guess if guess.exists() else None
-    if target is None or not target.is_file():
+    if target is None or not (target.is_file() or target.is_dir()):
         return None
-    workdir = win_to_unix(info.get("workdir")) or target.parent
+    workdir = (same_drive(lnk_path, info.get("workdir")) if on_that_drive else win_to_unix(info.get("workdir"))) or target.parent
     try:
         args = [a.strip('"') for a in shlex.split(info.get("args", ""), posix=False)]
     except ValueError:
@@ -311,6 +332,13 @@ def main(argv):
             return 1
         target, workdir, args = resolved
         sys.stdout.write("\0".join([str(target), str(workdir), *args]) + "\0")
+        return 0
+    if len(argv) == 3 and argv[1] == "target":
+        try:
+            info = parse_lnk(argv[2]) or {}
+        except (OSError, struct.error, ValueError):
+            return 1
+        print(info.get("target") or info.get("relative") or "")
         return 0
     print(__doc__, file=sys.stderr)
     return 2

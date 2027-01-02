@@ -30,6 +30,7 @@ CHUNK = 1024 * 1024
 SYSTEM_MOUNTS = ("/", "/sysroot", "/var", "/var/home", "/home", "/etc", "/usr", "/sysroot/ostree/deploy")
 HIDDEN_MOUNTS = ("/boot", "/boot/efi", "/efi", "[SWAP]")
 SKIP_FILESYSTEMS = ("", "swap", "crypto_LUKS", "LVM2_member", "linux_raid_member", "zfs_member", "squashfs")
+BITLOCKER = "BitLocker"  # a drive locked by Windows, as lsblk names it
 EFI_PARTITION = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 ARCHIVES = (".zip", ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2")
 
@@ -517,21 +518,34 @@ def drives(run=subprocess.run, usage=space):
     def walk(node, parent):
         removable = truthy(node.get("rm")) or truthy(node.get("hotplug")) or (node.get("tran") or parent.get("tran")) == "usb" or parent.get("removable", False)
         here = {"removable": removable, "tran": node.get("tran") or parent.get("tran"), "disk": parent.get("disk") or node.get("path"),
-                "model": (node.get("model") or parent.get("model") or "").strip()}
+                "model": (node.get("model") or parent.get("model") or "").strip(),
+                "image": node.get("type") == "loop" or parent.get("image", False),
+                "locked": node.get("path") if node.get("fstype") == BITLOCKER else parent.get("locked")}
         for child in node.get("children") or []:
             walk(child, here)
         mounts = [m for m in (node.get("mountpoints") or []) if m]
         kind, filesystem = node.get("type") or "", node.get("fstype") or ""
-        if kind in ("loop", "ram") or filesystem in SKIP_FILESYSTEMS or (node.get("parttype") or "").lower() == EFI_PARTITION:
+        if here["image"]:
+            # A disc image that was opened as a drive; other loop devices are the system's own
+            if not any(m.startswith("/run/media/") for m in mounts):
+                return
+            removable = True
+        if filesystem == BITLOCKER and node.get("children"):
+            return  # unlocked: the drive inside it is in the list
+        if kind == "ram" or filesystem in SKIP_FILESYSTEMS or (node.get("parttype") or "").lower() == EFI_PARTITION:
             return
         if any(m in SYSTEM_MOUNTS or m in HIDDEN_MOUNTS or m.startswith("/sysroot") for m in mounts):
             return
         size = int(node.get("size") or 0)
         label = (node.get("label") or "").strip()
-        if not label:
+        if not label and here["image"]:
+            label = "Disc image"
+        elif not label:
             label = (f"{size / 1e9:.0f} GB " if size >= 1e9 else f"{size / 1e6:.0f} MB ") + ("USB drive" if removable else "drive")
         entry = {"name": label, "device": node.get("path") or "", "disk": here["disk"] or "", "removable": removable,
                  "path": mounts[0] if mounts else "", "total": size, "free": 0, "filesystem": filesystem}
+        if here["locked"] and filesystem != BITLOCKER:
+            entry["locked"] = here["locked"]
         if mounts:
             entry.update(usage(mounts[0]))
         result.append(entry)
@@ -541,14 +555,46 @@ def drives(run=subprocess.run, usage=space):
     return result
 
 
+def unlock_bitlocker(entry, run):
+    """Asks for the password of a drive that Windows locked with BitLocker and
+    unlocks it. Returns (device inside it, error); both are empty after Cancel."""
+    try:
+        asked = run(["kdialog", "--title", "Unlock " + entry["name"], "--password",
+                     "This drive is locked with BitLocker. Type its password, or the 48-digit recovery key with its dashes."],
+                    capture_output=True, text=True)
+    except OSError as error:
+        return "", why(error)
+    if asked.returncode != 0:
+        return "", ""
+    # Handed over in memory, never in a file on the drive or on a command line
+    key = os.memfd_create("key")
+    try:
+        os.write(key, (asked.stdout or "").rstrip("\n").encode())
+        done = run(["udisksctl", "unlock", "-b", entry["device"], "--key-file", f"/proc/self/fd/{key}"],
+                   capture_output=True, text=True, timeout=120, pass_fds=(key,))
+    except (OSError, subprocess.SubprocessError) as error:
+        return "", why(error)
+    finally:
+        os.close(key)
+    match = re.search(r" as (/dev/[\w./-]+?)\.?$", (done.stdout or "").strip())
+    if done.returncode != 0 or not match:
+        return "", "It could not be unlocked. Check the password and try again."
+    return match.group(1), ""
+
+
 def drive_action(action, device, known, run=subprocess.run):
     """mount, unmount or eject through udisks (the service KDE itself uses)."""
     entry = next((d for d in known if d.get("device") == device and device), None)
     if not entry or not re.fullmatch(r"/dev/[\w./-]+", device) or ".." in device:
         return {"error": "That drive is no longer connected."}
+    if action == "mount" and entry.get("filesystem") == BITLOCKER:
+        device, problem = unlock_bitlocker(entry, run)
+        if not device:
+            return {"error": problem} if problem else {"path": ""}
+    lock = [["udisksctl", "lock", "-b", entry["locked"]]] if entry.get("locked") else []
     steps = {"mount": [["udisksctl", "mount", "-b", device]],
-             "unmount": [["udisksctl", "unmount", "-b", device]],
-             "eject": [["udisksctl", "unmount", "-b", device], ["udisksctl", "power-off", "-b", entry.get("disk") or device]]}.get(action)
+             "unmount": [["udisksctl", "unmount", "-b", device]] + lock,
+             "eject": [["udisksctl", "unmount", "-b", device]] + lock + [["udisksctl", "power-off", "-b", entry.get("disk") or device]]}.get(action)
     if not steps:
         return {"error": "Unknown action."}
     if action == "eject" and not entry.get("path"):
@@ -558,7 +604,7 @@ def drive_action(action, device, known, run=subprocess.run):
             done = run(step, capture_output=True, text=True, timeout=120)
         except (OSError, subprocess.SubprocessError) as error:
             return {"error": why(error)}
-        if done.returncode != 0 and not (action == "eject" and index == 1):
+        if done.returncode != 0 and not (action == "eject" and index >= 1):
             message = (done.stderr or done.stdout or "").strip().splitlines()
             text = message[-1] if message else "It did not work."
             if "busy" in text.lower():

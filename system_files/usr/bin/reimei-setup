@@ -27,7 +27,7 @@ WALLPAPER_DIR = Path("/usr/share/wallpapers")
 ACCENTS = {"#029fdb", "#68c8f0", "#8b7bff", "#3ddc97", "#ff7a45"}
 EXTRAS = {
     "com.discordapp.Discord", "com.obsproject.Studio", "com.spotify.Client", "org.videolan.VLC",
-    "org.libretro.RetroArch", "com.google.Chrome", "org.libreoffice.LibreOffice", "org.gimp.GIMP",
+    "org.libretro.RetroArch", "com.google.Chrome", "org.gimp.GIMP",
 }
 
 
