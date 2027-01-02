@@ -2,18 +2,25 @@
 
 A gaming desktop operating system. It plays Linux games natively and Windows games through Proton, and it is set up so that as much as possible works the first time the PC is switched on.
 
-Reimei is built on [Bazzite](https://bazzite.gg) (Fedora). Reimei (黎明) is Japanese for daybreak, the dawn of something new. The name is set by `OS_NAME` at the top of `build_files/build.sh`. A few internal program names still begin with `nokaze-`; nobody using the PC sees those.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="branding/kuraboshi/kuraboshi-logo-on-dark.svg">
+  <img src="branding/kuraboshi/kuraboshi-logo-on-light.svg" alt="Kuraboshi" height="44">
+</picture>
 
-> **Status: the images build; nothing has been booted yet.** All three images build and publish on GitHub. No PC has been started from one yet, so the boot logo, the desktop defaults, Windows program support and the setup window are still untested on real hardware. The installer ISO builds too, but has not been booted either. Test on a spare drive before installing on a PC you rely on.
+Reimei is made by **Kuraboshi**. Reimei (黎明) is Japanese for daybreak, the dawn of something new. It is built directly on [Fedora](https://fedoraproject.org)'s KDE desktop, and the gaming parts are added from the projects that make them (see [Where the parts come from](#where-the-parts-come-from)). The name is set by `OS_NAME` at the top of `build_files/build.sh`, and the maker's name by `OS_VENDOR` beside it. A few internal program names still begin with `nokaze-`; nobody using the PC sees those.
+
+> **Status: checked in a virtual PC, not yet on real hardware.** Every build is installed into a virtual PC on GitHub, started, signed in to and checked from the inside, and a PC running the previous version is updated to the new one to prove that nothing is lost. The installer ISO is started and used the same way. A virtual PC has no real graphics card, controller or Wi-Fi, so games, NVIDIA cards and the quirks of real hardware are untested. Test on a spare drive before installing on a PC you rely on.
 
 ## What you get
 
-**From Bazzite, unchanged**
+**The gaming base**
 
-- Steam, with Proton for Windows games, and Lutris
-- gamescope, MangoHud, vkBasalt, umu-launcher, winetricks
-- A gaming kernel, controller support, HDR, and graphics drivers already installed (the NVIDIA image includes NVIDIA's driver)
-- The KDE Plasma desktop
+- Steam, with Proton for Windows games
+- gamescope, MangoHud, vkBasalt, GameMode and umu-launcher
+- Graphics drivers already installed: the open AMD and Intel drivers, and NVIDIA's own driver in the two NVIDIA images
+- Full video codecs (H.264, H.265, AAC), with the graphics card doing the decoding on AMD and Intel
+- Controllers that Steam supports work without setup: wired Xbox, PlayStation, Switch Pro and most others
+- The KDE Plasma desktop, with HDR
 - Updates that install in the background and can be rolled back from the boot menu if one breaks something
 
 **Added by Reimei**
@@ -22,6 +29,7 @@ Reimei is built on [Bazzite](https://bazzite.gg) (Fedora). Reimei (黎明) is Ja
 |---|---|
 | GE-Proton built into the system | Runs Windows games that Valve's Proton does not handle yet, and adds video codecs some games need. It shows up in Steam under Compatibility with no download, and updates with the OS. |
 | Heroic Games Launcher | Epic Games, GOG and Amazon Games libraries |
+| Lutris | Games from other stores, older games and emulators, each with a ready-made install script |
 | Bottles | Windows games and programs that come as a plain installer |
 | itch | itch.io games |
 | Prism Launcher | Minecraft Java Edition, including modpacks |
@@ -29,7 +37,9 @@ Reimei is built on [Bazzite](https://bazzite.gg) (Fedora). Reimei (黎明) is Ja
 | Windows programs (`.exe`, `.msi`) | Double-click to run or install; installed programs appear in the app menu. See below. |
 | Reimei Setup | An animated welcome and setup window the first time each user signs in. See below. |
 | Reimei desktop and boot logo | Reimei wallpaper, colours and logo, and the Reimei logo while the PC starts. See below. |
-| Firefox and basic desktop apps | The official Bazzite installer adds these; this installer does not, so Reimei installs them itself |
+| Firefox | Mozilla's own build, part of the system, so it is there from the first start and updates with the OS |
+| Everyday apps | A picture viewer, a PDF reader, a calculator, a video player and two tools for managing apps |
+| Task Manager and Files | Reimei's own task manager and file manager. Files is described below. |
 
 The launchers and apps in the table are downloaded from Flathub the first time the PC is online, a few gigabytes in the background. Until that finishes they are missing from the menu. The list is one file: `system_files/usr/share/nokaze/flatpaks.list`.
 
@@ -84,15 +94,15 @@ python3 tools/make-font.py        # the font (needs fonttools, skia-pathops); on
 python3 tools/make-setup-page.py  # the setup and installer pages, which carry the font (needs fonttools, brotli)
 ```
 
-The desktop settings apply to new user accounts. Someone who already has an account on the PC keeps their own wallpaper, colours and font and can pick the Reimei ones in System Settings. The panel layout, taskbar pins and window style are still Bazzite's. Bazzite's own welcome app (Bazzite Portal) no longer opens by itself but is still in the app menu.
+The desktop settings apply to new user accounts. Someone who already has an account on the PC keeps their own wallpaper, colours, font and taskbar and can pick the Reimei ones in System Settings.
 
 ## First start
 
-Reimei starts the way Windows does. The installer only asks which drive to use. The first time the installed PC boots, before any login, a setup wizard asks for language, keyboard, time zone and network and creates the first account. That wizard is KDE's Plasma Setup, the one Fedora's KDE edition uses; Bazzite removes it and Reimei puts it back. It runs once. After signing in, Reimei Setup (below) opens for wallpaper, colours and extra apps.
+Reimei starts the way Windows does. The installer only asks which drive to use. The first time the installed PC boots, before any login, Reimei's own first-start screens connect to the network and create the first account. If they cannot start, KDE's Plasma Setup, the wizard Fedora's KDE edition uses, does the same job. It runs once. After signing in, Reimei Setup (below) opens for wallpaper, colours and extra apps.
 
 ## Reimei Setup
 
-The first time a user signs in, a full-window setup page opens instead of Bazzite's welcome app. It has five animated steps: welcome, a choice of six wallpapers and five accent colours, extra apps (Discord, OBS Studio, Spotify, VLC, RetroArch, Google Chrome, LibreOffice, GIMP), a short "how it works here", and a finish screen that shows the extras installing. Choices apply straight away. It can be reopened from the app menu as **Reimei Setup**, and closing it counts as done.
+The first time a user signs in, a full-window setup page opens. It has five animated steps: welcome, a choice of six wallpapers and five accent colours, extra apps (Discord, OBS Studio, Spotify, VLC, RetroArch, Google Chrome, LibreOffice, GIMP), a short "how it works here", and a finish screen that shows the extras installing. Choices apply straight away. It can be reopened from the app menu as **Reimei Setup**, and closing it counts as done.
 
 | Part | File |
 |---|---|
@@ -106,17 +116,19 @@ Each extra app shows a plain pictogram. When the PC is online, the window looks 
 
 ## Updates and security
 
-- **The images are rebuilt every day.** The build workflow runs daily and starts from Bazzite's current `stable` image, so each build carries whatever security fixes Fedora and Bazzite have released: kernel, graphics drivers, system libraries, Steam and the rest. GE-Proton is refreshed in the same build.
-- **PCs update themselves.** This is Bazzite's own behaviour, unchanged: the system and the apps are downloaded in the background and the new system takes over at the next restart. Nobody has to press anything.
+- **The images are rebuilt every day.** The build workflow runs daily and starts from Fedora's current image, so each build carries whatever security fixes Fedora has released: kernel, graphics drivers, system libraries and the rest. Steam, the NVIDIA driver, GE-Proton, umu-launcher and Firefox are refreshed in the same build.
+- **A build is published only after it has been tried.** Each build is installed into a virtual PC and checked, and a virtual PC running the version that is published today is updated to the new one and checked again: the account, the files and the installed apps have to survive. If any of that fails, nothing is published.
+- **PCs update themselves.** Reimei's updater (`reimei-update`) runs a quarter of an hour after the PC starts and every six hours after that. It downloads the new system in the background, which takes over at the next restart, and updates the apps from Flathub. It waits while the PC is on battery or on a metered connection. Nobody has to press anything.
 - **A bad update can be undone.** The previous version stays on the PC and can be chosen from the boot menu.
-- **What it depends on.** Fixes arrive when Bazzite ships them, so Reimei is never ahead of Bazzite. If the daily build fails, PCs simply stay on the last good version until it is fixed; GitHub emails the repository owner when a run fails. The workflow also keeps its own schedule alive, because GitHub otherwise pauses scheduled runs in a repository that has had no activity for 60 days.
+- **What it depends on.** Fixes arrive when Fedora ships them (and, for Steam, codecs and the NVIDIA driver, when RPM Fusion does). If the daily build fails, PCs simply stay on the last good version until it is fixed; GitHub emails the repository owner when a run fails. The workflow also keeps its own schedule alive, because GitHub otherwise pauses scheduled runs in a repository that has had no activity for 60 days.
 - **Older NVIDIA cards.** The `reimei-nvidia-legacy` image uses NVIDIA's long-term driver for those cards, which gets security fixes but no new features, for as long as NVIDIA supports it.
 
 ## What will not work
 
 - **Games with kernel-level anti-cheat that blocks Linux.** Valorant, Fortnite, the recent Call of Duty and Battlefield games, Apex Legends, Rainbow Six Siege, League of Legends and a few others refuse to run on any Linux system. No setting changes that; those games need Windows. Check a specific game at [areweanticheatyet.com](https://areweanticheatyet.com) and [protondb.com](https://www.protondb.com).
 - **NVIDIA cards older than the GTX 900 series.** NVIDIA no longer makes a driver for them. The older-NVIDIA image covers the GTX 900 and 10 series; it will not get new driver features, and on a laptop with both Intel and NVIDIA graphics the desktop runs on the Intel chip and games use the NVIDIA one.
-- **Bazzite's rebase and rollback helper** still points at the official Bazzite images, because the files it reads are left untouched on purpose. Normal updates follow Reimei. Do not use that helper to change branch unless you mean to move the PC to stock Bazzite.
+- **Xbox wireless controllers, for now.** The drivers for the Xbox wireless adapter and for Xbox controllers over Bluetooth are not part of Linux itself and are not in the image yet. Xbox controllers work with a cable. Those drivers are planned with Reimei's own kernel.
+- **NVIDIA cards with Secure Boot switched on.** See [Secure Boot](#secure-boot).
 
 ## One installer for every PC
 
@@ -124,21 +136,22 @@ There is one installer. It carries the AMD/Intel image, which starts on any PC. 
 
 ## The three images
 
-| Image | For | Built on |
+| Image | For | Graphics driver |
 |---|---|---|
-| `ghcr.io/pgngamer/reimei` | AMD and Intel graphics | `bazzite:stable` |
-| `ghcr.io/pgngamer/reimei-nvidia` | NVIDIA GTX 16-series and every RTX card | `bazzite-nvidia-open:stable` |
-| `ghcr.io/pgngamer/reimei-nvidia-legacy` | Older NVIDIA: GTX 900 and 10 series, including laptop chips such as the GTX 960M | `bazzite-nvidia:stable` |
+| `ghcr.io/pgngamer/reimei` | AMD and Intel graphics | The open drivers that are part of Linux and Mesa |
+| `ghcr.io/pgngamer/reimei-nvidia` | NVIDIA GTX 16-series and every RTX card | NVIDIA's current driver with its open kernel module |
+| `ghcr.io/pgngamer/reimei-nvidia-legacy` | Older NVIDIA: GTX 900 and 10 series, including laptop chips such as the GTX 960M | NVIDIA's 580 long-term driver |
 
-All three get exactly the same Reimei changes. Processors are not a concern: any 64-bit Intel or AMD processor from roughly the last ten years runs it, including the Core i5-6300HQ.
+All three are the same Reimei; only the graphics driver differs. The NVIDIA drivers come from RPM Fusion, and their kernel part is compiled during the build for the exact kernel in the image (`build_files/graphics.sh`). Processors are not a concern: any 64-bit Intel or AMD processor from roughly the last ten years runs it, including the Core i5-6300HQ.
 
 ## Building it
 
 GitHub does the building. The repository is `PGNGamer/reimei`.
 
-- **Build container image** runs after every change pushed to `main`, and once a day. It takes about a quarter of an hour. When all three jobs are green, the images are published.
+- **Build Reimei** runs after every change pushed to `main`, and once a day. It builds the three images, tries the AMD/Intel one in a virtual PC as described under [Updates and security](#updates-and-security), and publishes all three together once everything is green. Pictures of the virtual PC's screen are kept with each run, under Artifacts.
+- To build on your own Linux PC instead: `just build` (needs podman and [just](https://just.systems)), then `just test localhost/reimei:latest` to try the result in a virtual PC.
 - The three images must be public, because PCs download them without a login. Check once at `github.com/PGNGamer?tab=packages`: if a package says Private, open it, go to Package settings and change its visibility to Public.
-- **Build installer ISO** is started by hand: on the Actions tab choose it, press **Run workflow**, and leave the variant on `amd-intel` (the installer for everybody; the other two exist for testing). It takes about twenty minutes, and also publishes the files the USB Creator downloads to the `usb-media` release. Download the ISO from the **Artifacts** section at the bottom of that run's page (you need to be signed in to GitHub). The ISO starts with Reimei's own installer screens (`installer/ui/`): a welcome, a list of drives to choose from, and a confirmation before anything is erased. They write the choice into an answer file and hand over to Fedora's installer (Anaconda), which does the partitioning and installing and shows the progress, with the Reimei name, logo and dark sidebar. If the Reimei screens fail to start, or "Use the standard installer" is chosen, Anaconda asks its own questions. The ISO is made with [build-container-installer](https://github.com/JasonN3/build-container-installer); `installer/lorax_templates/reimei.tmpl.in` is what puts all of this into it.
+- **Build installer ISO** is started by hand: on the Actions tab choose it, press **Run workflow**, and leave the variant on `amd-intel` (the installer for everybody; the other two exist for testing) and the tag on `latest`. Before the ISO is handed out it is started in a virtual PC, installs Reimei there, and the installed PC is checked. It also publishes the files the USB Creator downloads to the `usb-media` release. Download the ISO from the **Artifacts** section at the bottom of that run's page (you need to be signed in to GitHub). The ISO starts with Reimei's own installer screens (`installer/ui/`): a welcome, a list of drives to choose from, and a confirmation before anything is erased. They write the choice into an answer file and hand over to Fedora's installer (Anaconda), which does the partitioning and installing and shows the progress, with the Reimei name, logo and dark sidebar. If the Reimei screens fail to start, or "Use the standard installer" is chosen, Anaconda asks its own questions. The ISO is made with [build-container-installer](https://github.com/JasonN3/build-container-installer); `installer/lorax_templates/reimei.tmpl.in` is what puts all of this into it.
 
 ## Installing it
 
@@ -151,7 +164,7 @@ GitHub does the building. The repository is `PGNGamer/reimei`.
 3. Boot the PC from the stick and follow the installer. It erases the drive you install to.
 4. Leave the PC online after the first start so the default apps can download.
 
-A PC already running Bazzite or another Fedora Atomic system can switch without reinstalling, using the image for its graphics:
+A PC already running a Fedora Atomic desktop (Kinoite, Silverblue and the like) can switch without reinstalling, using the image for its graphics:
 
 ```
 sudo bootc switch ghcr.io/pgngamer/reimei:latest
@@ -159,7 +172,10 @@ sudo bootc switch ghcr.io/pgngamer/reimei-nvidia:latest
 sudo bootc switch ghcr.io/pgngamer/reimei-nvidia-legacy:latest
 ```
 
-Secure Boot: Bazzite's kernel is signed with Universal Blue's key, which has to be enrolled once. Either turn Secure Boot off in the BIOS, or enrol the key when the PC offers to after installing (the installer sets it up; the password it asks for is `universalblue`). [Bazzite's documentation](https://docs.bazzite.gg) has the details in its Secure Boot section.
+### Secure Boot
+
+- **AMD and Intel graphics:** Secure Boot can stay on. The image uses Fedora's kernel, which is signed with a key PCs already trust.
+- **NVIDIA graphics:** switch Secure Boot off in the BIOS for now. The NVIDIA driver's kernel part is compiled during Reimei's build and is not signed yet, and with Secure Boot on the kernel refuses to load it: the screen then runs on a basic driver that is too slow for games. Signing it with a key of Reimei's own, enrolled once on each PC, is planned together with Reimei's own kernel.
 
 ## Changing it
 
@@ -167,19 +183,35 @@ Secure Boot: Bazzite's kernel is signed with Universal Blue's key, which has to 
 |---|---|
 | The OS name or default PC name | `OS_NAME` and `OS_HOSTNAME` in `build_files/build.sh` |
 | Apps installed on first boot | `system_files/usr/share/nokaze/flatpaks.list` |
-| Programs built into the system itself | add a `dnf5 install -y <package>` line to `build_files/build.sh` |
+| Programs built into the system itself | add a `dnf5 install -y <package>` line to `build_files/base.sh` |
 | The logo, wallpapers or colours | `tools/make-logo.py` and `tools/make-branding.py`, then run the three scripts under "The Reimei look" |
 | Any other system file or setting | put the file under `system_files/` at the path it should have on the PC |
-| The Bazzite version it is built on | `base_image` in `.github/workflows/build.yml` |
+| The Fedora release it is built on | `BASE_IMAGE` in `Containerfile`, and `FEDORA_VERSION` in `.github/workflows/build-disk.yml` for the installer. Raise the two together. |
+| How often PCs look for updates | `system_files/usr/lib/systemd/system/reimei-update.timer` |
 
-Every change pushed to the `main` branch rebuilds the images, and installed PCs pick the new version up with their next update.
+Every change pushed to the `main` branch rebuilds the images, and installed PCs pick the new version up with their next update, provided the build passed its checks.
 
 ## Before selling PCs with it
 
 - **Sign the images.** Create a key with `cosign generate-key-pair` (empty password), add the contents of `cosign.key` as a repository secret named `SIGNING_SECRET`, and commit `cosign.pub`. The build then signs every image. Never upload `cosign.key` itself.
-- **Check the licences for what is preinstalled.** Bazzite is Apache-2.0 and its name and logo belong to its project, so describe this as "based on Bazzite". Steam and the NVIDIA driver are proprietary and have their own redistribution terms. Read those, or have a lawyer read them, before shipping them on hardware you sell.
-- **Finish the look.** The boot logo, wallpapers, colours, menu logo and setup screen are Reimei's, and the installer carries the Reimei name and logo. The installer's pages themselves still have Fedora's layout and light colours, and the panel layout on the desktop is Bazzite's.
+- **Check the licences for what is preinstalled.** Steam and the NVIDIA driver are proprietary and have their own redistribution terms, and the full video codecs are covered by patents in some countries. Fedora's name and logo belong to the Fedora Project; Reimei does not use them, and "built on Fedora" is the accurate way to describe it. Read those terms, or have a lawyer read them, before shipping on hardware you sell.
+- **Sign the NVIDIA driver, and later the kernel, with a key of Reimei's own** so that Secure Boot can stay on for every PC.
+- **Finish the look.** The boot logo, wallpapers, colours, taskbar, menu logo, first-start and setup screens are Reimei's, and the installer starts with Reimei's own screens. Fedora's installer still shows through if those screens fail, with the Reimei name and colours.
 
-## Where this came from
+## Where the parts come from
 
-The build setup is Universal Blue's [image-template](https://github.com/ublue-os/image-template) (Apache-2.0), with these changes: two image variants in `build.yml`, signing made optional until a key is added, a simpler ISO-only `build-disk.yml`, and the Reimei files in `build_files/`, `system_files/`, `branding/` and `tools/`. The Reimei colour scheme is derived from KDE's Breeze Dark (`branding/BreezeDark.colors`, LGPL-2.0-or-later). The setup page embeds the Inter typeface, and the kanji in the logo are outlines from Noto Sans CJK JP (both SIL Open Font License).
+Reimei is put together from these, each taken from the project that makes it. Nothing comes through another gaming distribution.
+
+| Part | From | How it gets in |
+|---|---|---|
+| The system itself: kernel, KDE Plasma, Mesa graphics drivers, gamescope, MangoHud, vkBasalt, GameMode | [Fedora](https://fedoraproject.org) (the `fedora-kinoite` image and Fedora's packages) | `Containerfile`, `build_files/base.sh` |
+| Steam, full video codecs, NVIDIA drivers | [RPM Fusion](https://rpmfusion.org), checked against the signing keys Fedora ships | `build_files/base.sh`, `build_files/graphics.sh` |
+| umu-launcher | [Open Wine Components](https://github.com/Open-Wine-Components/umu-launcher), its own release | `build_files/base.sh` |
+| GE-Proton | [GloriousEggroll](https://github.com/GloriousEggroll/proton-ge-custom), its own release, checksum checked | `build_files/build.sh` |
+| Firefox | [Mozilla](https://www.mozilla.org/firefox/), its own release, checksum checked | `build_files/build.sh` |
+| Apps | [Flathub](https://flathub.org) | `system_files/usr/share/nokaze/flatpaks.list` |
+| The desktop look, first start, setup, Files, Task Manager, Windows program support, updater, installer screens, USB Creator | Reimei | `system_files/`, `installer/`, `branding/`, `tools/` |
+
+The Reimei colour scheme is derived from KDE's Breeze Dark (`branding/BreezeDark.colors`, LGPL-2.0-or-later). The setup page embeds the Inter typeface, and the kanji in the logo are outlines from Noto Sans CJK JP (both SIL Open Font License). The installer ISO is assembled with [build-container-installer](https://github.com/JasonN3/build-container-installer) around Fedora's installer.
+
+**Earlier versions.** Until January 2027 Reimei was built on top of Bazzite. A PC installed from that version moves to the current one with an ordinary update and keeps its accounts, files and apps; `reimei-migrate` then removes the few settings the old base left behind. The repository was first set up from Universal Blue's image-template (Apache-2.0, the licence in `LICENSE`). The build has been rewritten since, and that credit stays here because the licence asks for it.

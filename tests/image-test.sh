@@ -15,6 +15,12 @@
 #       the new system runs. This is how a PC installed from the earlier,
 #       Bazzite-based Reimei is proven to survive the move to Reimei's own base.
 #
+#   tests/image-test.sh --iso INSTALLER.iso
+#       The installer. Starts the ISO as a person would and takes pictures of
+#       its screens, then installs from it onto an empty virtual drive with the
+#       answers the Reimei installer screens would write, starts the installed
+#       PC and checks it like a new PC.
+#
 # Pictures of the screen are saved in the work folder (screens/) and printed
 # into the log as text, so a build log alone shows what the PC showed.
 # Needs a Linux machine with KVM, podman and sudo. Used by the build workflow.
@@ -23,12 +29,19 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-FROM=""
+FROM="" ISO=""
 if [[ "${1:-}" == "--from" ]]; then
     FROM="${2:?--from needs the image to start from}"
     shift 2
+elif [[ "${1:-}" == "--iso" ]]; then
+    ISO="$(realpath "${2:?--iso needs the installer ISO file}")"
+    shift 2
 fi
-IMAGE="${1:?Usage: image-test.sh [--from OLD_IMAGE] IMAGE}"
+if [[ -n "${ISO}" ]]; then
+    IMAGE="${ISO}"
+else
+    IMAGE="${1:?Usage: image-test.sh [--from OLD_IMAGE] IMAGE   or   image-test.sh --iso INSTALLER.iso}"
+fi
 
 WORK="${IMAGE_TEST_DIR:-$(mktemp -d /var/tmp/reimei-image-test.XXXXXX)}"
 # Where installed PCs fetch their updates from
@@ -140,8 +153,10 @@ install_to_drive() {
     echo "::endgroup::"
 }
 
+# Extra arguments are passed on to QEMU (an installer disc, for example)
 start_vm() {
-    cp -f "${OVMF_VARS}" "${WORK}/vars.fd"
+    # The PC's firmware settings start empty, unless this is the same PC starting again
+    [[ -n "${SAME_PC:-}" && -f "${WORK}/vars.fd" ]] || cp -f "${OVMF_VARS}" "${WORK}/vars.fd"
     sudo rm -f "${SERIAL}" "${WORK}/monitor.sock" "${WORK}/qemu.pid"
     sudo qemu-system-x86_64 \
         -enable-kvm -cpu host -smp 4 -m 6144 -machine q35 \
@@ -153,7 +168,12 @@ start_vm() {
         -smbios "type=11,value=io.systemd.credential.binary:ssh.authorized_keys.root=$(base64 -w 0 "${WORK}/key.pub")" \
         -monitor "unix:${WORK}/monitor.sock,server,nowait" \
         -serial "file:${SERIAL}" \
-        -daemonize -pidfile "${WORK}/qemu.pid"
+        -daemonize -pidfile "${WORK}/qemu.pid" \
+        "$@"
+}
+
+vm_is_running() {
+    [[ -f "${WORK}/qemu.pid" ]] && sudo kill -0 "$(sudo cat "${WORK}/qemu.pid")" 2>/dev/null
 }
 
 stop_vm() {
@@ -243,11 +263,8 @@ trap 'stop_vm; sudo podman rm -f reimei-test-registry >/dev/null 2>&1 || :' EXIT
 
 ### A new PC ###################################################################
 
-new_pc() {
-    install_to_drive "${IMAGE}"
-    start_vm
-    wait_for_vm 600 || { failed=1; return 0; }
-
+# From the first start of a freshly installed PC to the checks
+first_start_to_desktop() {
     # Before any account exists, Reimei's own first-start screens are up
     sleep 40
     screenshot "1-first-start"
@@ -277,6 +294,13 @@ new_pc() {
 
     checks system "${GRAPHICS}"
     checks desktop "${TEST_USER}"
+}
+
+new_pc() {
+    install_to_drive "${IMAGE}"
+    start_vm
+    wait_for_vm 600 || { failed=1; return 0; }
+    first_start_to_desktop
 }
 
 ### A PC that is already in use ################################################
@@ -383,7 +407,100 @@ VM
     echo "::endgroup::"
 }
 
-if [[ -n "${FROM}" ]]; then
+### The installer ISO ##########################################################
+
+iso_pc() {
+    local disc=(-drive "if=none,id=disc,media=cdrom,readonly=on,format=raw,file=${ISO}" -device "ide-cd,drive=disc,bootindex=0")
+    sudo rm -f "${DISK}"
+    truncate -s 64G "${DISK}"
+
+    # 1. As a person meets it: start from the disc, answer nothing.
+    echo "The installer as a person meets it:"
+    start_vm "${disc[@]}"
+    sleep 15
+    screenshot "iso-1-boot-menu"
+    # Enter: take the boot menu's own choice now instead of waiting out its countdown.
+    # That choice checks the disc for damage first, then starts the installer.
+    qemu_command "sendkey ret" || :
+    local n
+    for n in 2 3 4; do
+        sleep 75
+        screenshot "iso-${n}-installer-after-$(( (n - 1) * 75 + 15 ))s"
+    done
+    if vm_is_running; then
+        echo "  ok    the PC is still running the installer after 4 minutes"
+    else
+        echo "  FAIL  the virtual PC stopped while starting the installer"
+        failed=1
+    fi
+    stop_vm
+    sleep 3
+
+    # 2. Install. The answers are the file the Reimei installer screens write
+    # once a drive is chosen (installer/ui/app.py), handed over on a second
+    # small drive, which is the installer's own way of taking answers.
+    echo "::group::The answers"
+    mkdir -p "${WORK}/answers"
+    python3 - "${HERE}/../installer/ui" > "${WORK}/answers/ks.cfg" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+sys.dont_write_bytecode = True
+import app
+print(app.kickstart_text("vda"))
+PY
+    # Only for this test: remote access for the checks, and no download of the
+    # default apps (several gigabytes that the checks do not need).
+    cat >> "${WORK}/answers/ks.cfg" <<KS
+%post
+systemctl enable sshd.service
+systemctl mask nokaze-first-boot-apps.service
+mkdir -p /etc/tmpfiles.d
+cat > /etc/tmpfiles.d/image-test-root-ssh.conf <<CONF
+d /root/.ssh 0700 root root - -
+f~ /root/.ssh/authorized_keys 600 root root - $(base64 -w 0 "${WORK}/key.pub")
+CONF
+%end
+KS
+    cat "${WORK}/answers/ks.cfg"
+    rm -f "${WORK}/answers.img"
+    truncate -s 32M "${WORK}/answers.img"
+    mkfs.ext4 -q -L OEMDRV -d "${WORK}/answers" "${WORK}/answers.img"
+    echo "::endgroup::"
+
+    echo "Install from the disc:"
+    start_vm "${disc[@]}" -drive "if=virtio,format=raw,readonly=on,file=${WORK}/answers.img" -no-reboot
+    sleep 15
+    qemu_command "sendkey ret" || :
+    # The installer restarts the PC when it is done; with -no-reboot that ends QEMU
+    local waited=15
+    while vm_is_running; do
+        sleep 15
+        waited=$((waited + 15))
+        if ((waited == 240)) || ((waited % 600 == 0)); then
+            screenshot "iso-5-installing-after-$((waited / 60))min"
+        fi
+        if ((waited >= 3600)); then
+            echo "  FAIL  the installation was not finished after an hour"
+            screenshot "iso-6-not-finished"
+            failed=1
+            return 0
+        fi
+    done
+    echo "  ok    the installer finished and restarted the PC after about $((waited / 60)) minutes"
+    sudo rm -f "${WORK}/qemu.pid"
+
+    # 3. The installed PC, without the disc
+    SAME_PC=1 start_vm
+    wait_for_vm 900 || { failed=1; return 0; }
+    echo "::group::The installed PC"
+    vm 'bootc status; echo; cat /proc/cmdline; echo; lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINTS' 2>&1 | cut -c1-220 || :
+    echo "::endgroup::"
+    first_start_to_desktop
+}
+
+if [[ -n "${ISO}" ]]; then
+    iso_pc
+elif [[ -n "${FROM}" ]]; then
     moved_pc
 else
     new_pc
@@ -393,7 +510,7 @@ show_serial 60
 stop_vm
 
 if ((failed)); then
-    echo "::error title=Image test::${FROM:+Update from ${FROM}: }the image did not pass. Look for FAIL above."
+    echo "::error title=Image test::${FROM:+Update from ${FROM}: }${ISO:+Installer ISO: }the image did not pass. Look for FAIL above."
     exit 1
 fi
 echo "Image test passed."

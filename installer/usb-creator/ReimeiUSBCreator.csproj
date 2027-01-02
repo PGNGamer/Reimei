@@ -13,6 +13,9 @@
     <Nullable>disable</Nullable>
     <Version>1.0.0</Version>
     <Product>Reimei USB Creator</Product>
+    <!-- Shown by Windows under the file's Properties, Details -->
+    <Company>Kuraboshi</Company>
+    <Copyright>Kuraboshi</Copyright>
     <Prefer32Bit>false</Prefer32Bit>
     <DebugType>none</DebugType>
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
