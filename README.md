@@ -54,6 +54,7 @@ Programs run this way can read and write the files in your home folder, like any
 | Boot logo | Reimei logo centred on black with a spinner below it | `system_files/usr/share/plymouth/themes/nokaze/watermark.png` |
 | Wallpaper | Six wallpapers. "Reimei" (beam of light with the logo) is the default for desktop, lock screen and login screen; Dusk, Dawn, Ridge, Aurora and Halo are in the wallpaper list and in Reimei Setup | `system_files/usr/share/wallpapers/` |
 | Colours | "Reimei" colour scheme: KDE's Breeze Dark with deeper blue-black surfaces and the logo's blue as the accent | `system_files/usr/share/color-schemes/Reimei.colors` |
+| Font | Reimei Sans, Reimei's own typeface in the plain, rounded style of modern phone and desktop interfaces, in five weights. Used for the desktop, menus, window titles, the sign-in and lock screens, and Reimei's own screens. It has the Latin alphabet (English and the other European languages written with it); Japanese, Cyrillic and every other script come from the system's other fonts | `system_files/usr/share/fonts/reimei-sans/` |
 | App-menu button and About page | Reimei logo | `system_files/usr/share/icons/hicolor/` |
 
 The logo is drawn by `tools/make-logo.py`: a faceted halo rising over a horizon, with the kanji 黎明 under it. There are two versions. The full logo is used where it is large enough to read (boot screen, wallpaper, setup page, About page); the small mark, with a plain sun in place of the kanji, is used for the app-menu button and other small sizes. To change the design, edit that script, then run these in order and commit the result:
@@ -61,10 +62,11 @@ The logo is drawn by `tools/make-logo.py`: a faceted halo rising over a horizon,
 ```
 python3 tools/make-logo.py        # the logo itself (needs fonttools, cairosvg, Noto Sans CJK JP)
 python3 tools/make-branding.py    # boot logo, icons, wallpapers, colours (needs Pillow, NumPy)
-python3 tools/make-setup-page.py  # the setup page (needs fonttools, brotli, Inter)
+python3 tools/make-font.py        # the font (needs fonttools, skia-pathops); only after changing a letter
+python3 tools/make-setup-page.py  # the setup and installer pages, which carry the font (needs fonttools, brotli)
 ```
 
-The desktop settings apply to new user accounts. Someone who already has an account on the PC keeps their own wallpaper and colours and can pick the Reimei ones in System Settings. The panel layout, taskbar pins and window style are still Bazzite's. Bazzite's own welcome app (Bazzite Portal) no longer opens by itself but is still in the app menu.
+The desktop settings apply to new user accounts. Someone who already has an account on the PC keeps their own wallpaper, colours and font and can pick the Reimei ones in System Settings. The panel layout, taskbar pins and window style are still Bazzite's. Bazzite's own welcome app (Bazzite Portal) no longer opens by itself but is still in the app menu.
 
 ## First start
 

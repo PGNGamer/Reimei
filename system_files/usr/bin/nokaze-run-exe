@@ -65,9 +65,19 @@ run_file() {
     shift
     if [[ ! -f "${file}" ]]; then
         echo "File not found: ${file}" >&2
+        notify "Could not open the Windows program" "File not found: ${file}"
         return 2
     fi
+    if ! command -v umu-run >/dev/null 2>&1; then
+        # Nothing else would show after a double-click
+        echo "umu-run (umu-launcher) is not installed" >&2
+        notify "Could not open the Windows program" "The part of the system that runs Windows programs (umu-launcher) is missing."
+        return 127
+    fi
     file="$(realpath -- "${file}")"
+    # Start in the program's own folder, as Windows does. A double-click already
+    # starts there; the file picker and a terminal do not.
+    cd -- "$(dirname -- "${file}")" || :
     prepare
     local rc=0
     case "${file,,}" in
