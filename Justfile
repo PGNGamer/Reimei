@@ -65,8 +65,8 @@ rechunk name=image tag=tag:
     trap 'rm -rf "${out}" 2>/dev/null || sudo rm -rf "${out}"' EXIT
     {{ podman }} inspect "{{ name }}:{{ tag }}" > "${out}/config.json"
     # For PCs with Secure Boot on: would they start this kernel? (reimei-secure-boot-check)
-    signed="$({{ podman }} run --rm --network none --entrypoint cat "{{ name }}:{{ tag }}" /usr/share/reimei/kernel-signed)"
-    [[ "${signed}" == yes || "${signed}" == no ]]
+    signer="$({{ podman }} run --rm --network none --entrypoint cat "{{ name }}:{{ tag }}" /usr/share/reimei/kernel-signer)"
+    [[ "${signer}" =~ ^(fedora|none|[0-9a-f]{64})$ ]]
     {{ podman }} run --rm \
         --mount=type=image,src="{{ name }}:{{ tag }}",dest=/chunkah \
         -v "${PWD}/${out#./}:/run/out:Z" \
@@ -74,12 +74,12 @@ rechunk name=image tag=tag:
         --config /run/out/config.json \
         --prune /sysroot/ --max-layers 128 \
         --label ostree.commit- --label ostree.final-diffid- \
-        --label "org.reimei.kernel-signed=${signed}" \
+        --label "org.reimei.kernel-signer=${signer}" \
         --compressed \
         --output oci:/run/out/image
     chunked="$({{ podman }} pull "oci:${out}/image")"
     {{ podman }} tag "${chunked}" "{{ name }}:{{ tag }}"
-    [[ "$({{ podman }} image inspect "{{ name }}:{{ tag }}" --format '{{{{ index .Labels "org.reimei.kernel-signed" }}')" == "${signed}" ]]
+    [[ "$({{ podman }} image inspect "{{ name }}:{{ tag }}" --format '{{{{ index .Labels "org.reimei.kernel-signer" }}')" == "${signer}" ]]
     {{ podman }} image inspect "{{ name }}:{{ tag }}" --format '{{{{ len .RootFS.Layers }} layers'
 
 # Install an image into a virtual PC, start it and check it (see tests/image-test.sh)
