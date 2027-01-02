@@ -579,5 +579,7 @@ rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH} (%{VENDOR})\n' | sort
 echo "::endgroup::"
 
 # What the package manager left behind while building. These folders are filled
-# by the running PC, so the image keeps them empty.
+# by the running PC, so the image keeps them empty. The download setting from
+# base.sh was for the build only.
+rm -f /etc/dnf/libdnf5.conf.d/80-reimei-build.conf
 rm -rf /var/lib/dnf/repos /run/dnf /run/setrans

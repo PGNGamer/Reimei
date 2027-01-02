@@ -37,6 +37,19 @@ drop_packages() {
     fi
 }
 
+### Downloads during the build ################################################
+# Fedora and RPM Fusion hand out a different download mirror each time, and now
+# and then a very slow one (one build spent 14 minutes on a single package).
+# For the length of the build: give up on a mirror that stays under 250 KB a
+# second for 30 seconds and carry on from the next one. build.sh removes this
+# file at the end, so an installed PC keeps the normal settings.
+mkdir -p /etc/dnf/libdnf5.conf.d
+cat > /etc/dnf/libdnf5.conf.d/80-reimei-build.conf <<'DNF'
+[main]
+minrate=250k
+timeout=30
+DNF
+
 ### A. Where packages come from ###############################################
 # Fedora's own repositories are already set up in the base image. RPM Fusion is
 # the community repository for what Fedora does not ship itself (Steam, full
